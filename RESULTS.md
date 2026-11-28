@@ -24,10 +24,7 @@ Until an official gameweek is verified, this table has no scores.
 
 ## Team — The Leakage-Safe XI
 
-The model's own squad in the official FPL game. Rewritten from the official API
-using a privately supplied entry identifier on every post-GW run. Public outputs
-omit that identifier. Rows remain marked live or review until FPL sets both
-`finished` and `data_checked`.
+The model's own squad in the official FPL game. Rewritten from the official API using a privately supplied entry identifier on every post-GW run. Public outputs omit that identifier. Rows remain marked live or review until FPL sets both `finished` and `data_checked`.
 
 | GW | pts | GW avg | vs avg | captain | overall rank | total pts |
 |---|---|---|---|---|---|---|
@@ -36,3 +33,10 @@ omit that identifier. Rows remain marked live or review until FPL sets both
 | 3 | 51 | 51 | 0 | B.Fernandes | 1,658,210 | 206 |
 | 4 | 60 | 69 | -9 | B.Fernandes | 3,170,793 | 266 |
 | 5 | 52 | 48 | +4 | B.Fernandes | 2,831,164 | 318 |
+| 6 | 55 | 58 | -3 | Rogers | 3,420,647 | 373 |
+| 7 | 79 | 59 | +20 | Haaland | 2,396,965 | 452 |
+| 8 | 59 | 45 | +14 | B.Fernandes | 1,711,011 | 511 |
+| 9 | 57 | 47 | +10 | Haaland | 1,548,235 | 568 |
+| 10 | 64 | 55 | +9 | B.Fernandes | 1,447,641 | 632 |
+| 11 | 29 | 35 | -6 | B.Fernandes | 1,719,846 | 661 |
+| 12 (live) | 10 | 11 | -1 | B.Fernandes | 1,830,149 | 671 |
