@@ -416,3 +416,110 @@ def test_validation_predictions_keep_unique_fixture_provenance(
     duplicate = pd.concat([rows.iloc[[0]], rows.iloc[[0]]], ignore_index=True)
     with pytest.raises(ValueError, match="duplicate fixture keys"):
         train._write_val_preds(duplicate)
+
+
+def _gw_picks(captain: int, transfers: int = 0, chip: str | None = None, subs=None) -> dict:
+    return {
+        "picks": [
+            {"element": e, "position": e, "is_captain": e == captain, "multiplier": 1}
+            for e in range(1, 16)
+        ],
+        "entry_history": {"event_transfers": transfers},
+        "active_chip": chip,
+        "automatic_subs": subs or [],
+    }
+
+
+def test_carried_over_detects_untouched_team_from_official_picks():
+    base = _gw_picks(captain=10)
+    assert track_team.carried_over(base, _gw_picks(captain=10)) is True
+    assert track_team.carried_over(base, _gw_picks(captain=10, transfers=1)) is False
+    assert track_team.carried_over(base, _gw_picks(captain=9)) is False
+    assert track_team.carried_over(base, _gw_picks(captain=10, chip="bboost")) is False
+    # GW-1 had an automatic sub (bench 12 came in for 3): the saved XI is unchanged.
+    subbed = _gw_picks(captain=10)
+    for pick in subbed["picks"]:
+        if pick["element"] in (3, 12):
+            pick["position"] = 12 if pick["element"] == 3 else 3
+    subbed["automatic_subs"] = [{"element_in": 12, "element_out": 3}]
+    assert track_team.carried_over(subbed, _gw_picks(captain=10)) is True
+    assert track_team.carried_over(None, base) is None
+    assert track_team.carried_over(base, {"picks": []}) is None
+
+
+def _season_bootstrap(current: int) -> dict:
+    bootstrap = _bootstrap()
+    bootstrap["events"] = [
+        {
+            "id": gw,
+            "is_current": gw == current,
+            "is_next": gw == current + 1,
+            "finished": gw <= current,
+            "data_checked": gw < current,
+            "deadline_time": f"2026-12-{gw - current:02d}T18:30:00Z" if gw > current else None,
+            "average_entry_score": 50,
+        }
+        for gw in range(1, current + 3)
+    ]
+    return bootstrap
+
+
+def test_board_drops_stale_forecast_and_shows_every_official_gameweek(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    bootstrap = _season_bootstrap(current=12)
+    names = [f"P{index}" for index in range(1, 16)]
+    monkeypatch.setattr(build_board, "load_latest_progress", lambda: _progress(names))
+    monkeypatch.setenv("FPLBENCH_ENTRY_ID", "4242")
+    asked: list[int] = []
+
+    def fake_picks(_entry, ctx):
+        asked.append(ctx["current_gw"])
+        picks = _picks()
+        picks["entry_history"] = {"points": 61, "total_points": 700, "overall_rank": 901234}
+        return 12, picks
+
+    monkeypatch.setattr(build_board, "fetch_picks", fake_picks)
+    monkeypatch.setattr(build_board, "fetch_live_points", lambda _gw: {})
+    rows = [
+        {
+            "gw": gw,
+            "live": gw == 12,
+            "status": "review" if gw == 12 else "final",
+            "points": 40 + gw,
+            "average": 50,
+            "vs_avg": gw - 10,
+            "captain": "P10",
+            "overall_rank": 1_000_000 + gw,
+            "total_points": 100 * gw,
+            "carried_over": gw in (11, 12),
+        }
+        for gw in range(1, 13)
+    ]
+    monkeypatch.setattr(build_board, "build_team_rows", lambda _entry: rows)
+    page = build_board.build_page(tmp_path / "missing-results.md", bootstrap=bootstrap)
+
+    assert asked == [12]
+    assert "GW12 under review" in page
+    assert "GW6" not in page
+    assert "GW13 deadline" in page
+    assert "The GW12 team was not set: no transfers, chip, XI or captain change from GW11." in page
+    assert "No GW13 team has been saved and read back yet." in page
+    assert "901,234" in page
+    for gw in range(1, 13):
+        assert f'<th scope="row">{gw if gw < 12 else "12 (review)"}</th>' in page
+    assert page.count('<span class="not-set">not set</span>') == 2
+    assert "4242" not in page
+    build_board.validate_page(page)
+
+
+def test_board_refuses_stale_forecast_without_official_team(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    names = [f"P{index}" for index in range(1, 16)]
+    monkeypatch.setattr(build_board, "load_latest_progress", lambda: _progress(names))
+    monkeypatch.delenv("FPLBENCH_ENTRY_ID", raising=False)
+    with pytest.raises(SystemExit, match="GW6 but GW12 has started"):
+        build_board.build_page(
+            tmp_path / "missing-results.md", bootstrap=_season_bootstrap(current=12)
+        )

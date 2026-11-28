@@ -1,5 +1,26 @@
 # fplbench — current work
 
+## November 28, 2026: Space board stuck at GW6 — fixed
+
+Cause: `build_board.py` preferred the newest sanitized progress record
+(`outputs/progress/gw6_2026-27.json`, the only one ever published) over the
+official team, so the hero showed the GW6 forecast forever. The team table came
+from RESULTS.md, which `track_team.py` stopped updating after GW5 because the
+`FPLBENCH_ENTRY_ID` secret was absent until 2026-11-27; the board steps never
+received that secret at all.
+
+Fix: a progress record is used only while its gameweek has not started; after
+that the board reads the official picks and the full entry history from the FPL
+API (secret now passed to every board build). A record that is stale with no
+entry id fails the build instead of publishing old picks. Each GW row has a
+`team` column: "not set" when the official picks show no transfers, chip, XI or
+captain change from the previous GW; the hero says so for the shown GW and says
+when no team for the next GW has been saved yet.
+
+Separate open issue: the 2026-11-27 pre-deadline run failed with
+`LiveHistoryError: history coverage mismatch for minutes`, so no GW13 forecast
+exists yet (board item filed).
+
 ## October 10, 2026: official live-history acquisition repair
 
 Manual pre-deadline run

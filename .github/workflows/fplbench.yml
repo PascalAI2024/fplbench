@@ -118,6 +118,7 @@ jobs:
       - name: Build + publish Space board
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          FPLBENCH_ENTRY_ID: ${{ secrets.FPLBENCH_ENTRY_ID }}
         run: |
           python scripts/build_board.py
           python scripts/publish_space.py
@@ -195,6 +196,7 @@ jobs:
       - name: Build + publish Space board
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          FPLBENCH_ENTRY_ID: ${{ secrets.FPLBENCH_ENTRY_ID }}
         run: |
           python scripts/build_board.py
           python scripts/publish_space.py

@@ -50,6 +50,8 @@ jobs:
           python -m pytest -q
 
       - name: Build public board and card
+        env:
+          FPLBENCH_ENTRY_ID: ${{ secrets.FPLBENCH_ENTRY_ID }}
         run: |
           mkdir -p "$RUNNER_TEMP/public-bundle/board"
           python scripts/build_board.py --out "$RUNNER_TEMP/public-bundle/board"

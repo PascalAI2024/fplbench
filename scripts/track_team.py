@@ -102,11 +102,52 @@ def _captain(entry_id: int, gw: int, names: dict[int, str]) -> str:
     return "—"
 
 
+def _chosen_xi(picks: dict) -> set[int]:
+    """The XI the manager saved, with any automatic substitutions undone."""
+    xi = {int(p["element"]) for p in picks.get("picks") or [] if int(p["position"]) <= 11}
+    for sub in picks.get("automatic_subs") or []:
+        xi.discard(int(sub["element_in"]))
+        xi.add(int(sub["element_out"]))
+    return xi
+
+
+def _captain_id(picks: dict) -> int | None:
+    return next(
+        (int(p["element"]) for p in picks.get("picks") or [] if p.get("is_captain")),
+        None,
+    )
+
+
+def carried_over(previous: dict | None, picks: dict | None) -> bool | None:
+    """True when a GW's team is the previous GW's team left untouched.
+
+    Untouched means no transfers, no chip, the same saved XI and the same
+    captain. None when either GW's picks are unavailable.
+    """
+    if not previous or not picks or not previous.get("picks") or not picks.get("picks"):
+        return None
+    transfers = int((picks.get("entry_history") or {}).get("event_transfers") or 0)
+    return (
+        transfers == 0
+        and picks.get("active_chip") is None
+        and _chosen_xi(picks) == _chosen_xi(previous)
+        and _captain_id(picks) == _captain_id(previous)
+    )
+
+
+def _picks_or_none(entry_id: int, gw: int) -> dict | None:
+    try:
+        return _get_json(f"{API}/entry/{entry_id}/event/{gw}/picks/")
+    except requests.RequestException:
+        return None
+
+
 def build_team_rows(entry_id: int | None = None) -> list[dict[str, Any]]:
     """One row per visible GW, with explicit live/review/final status."""
     entry_id = entry_id or configured_entry_id()
     if entry_id is None:
         raise ValueError(f"pass entry_id or set {ENTRY_ENV}")
+    picks_by_gw: dict[int, dict | None] = {}
     bootstrap = _get_json(f"{API}/bootstrap-static/")
     events = {int(e["id"]): e for e in bootstrap.get("events") or []}
     names = {int(e["id"]): e["web_name"] for e in bootstrap.get("elements") or []}
@@ -127,6 +168,9 @@ def build_team_rows(entry_id: int | None = None) -> list[dict[str, Any]]:
         status = "final" if final else ("review" if finished else "live")
         avg = ev.get("average_entry_score")
         pts = h.get("points")
+        for wanted in (gw - 1, gw):
+            if wanted >= 1 and wanted not in picks_by_gw:
+                picks_by_gw[wanted] = _picks_or_none(entry_id, wanted)
         rows.append(
             {
                 "gw": gw,
@@ -138,6 +182,7 @@ def build_team_rows(entry_id: int | None = None) -> list[dict[str, Any]]:
                 "captain": _captain(entry_id, gw, names),
                 "overall_rank": h.get("overall_rank"),
                 "total_points": h.get("total_points"),
+                "carried_over": carried_over(picks_by_gw.get(gw - 1), picks_by_gw.get(gw)),
             }
         )
     return rows

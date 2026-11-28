@@ -440,6 +440,12 @@ def render_chips(squad: list[dict[str, Any]]) -> tuple[str, str, str]:
     return "".join(pitch_parts), "".join(bench_parts), formation
 
 
+def _team_set_cell(carried: bool | None) -> str:
+    if carried is None:
+        return "—"
+    return '<span class="not-set">not set</span>' if carried else "set"
+
+
 def team_table_html(team_rows: list[dict[str, Any]]) -> str:
     if not team_rows:
         return '<p class="note">No public team record is available yet.</p>'
@@ -457,15 +463,18 @@ def team_table_html(team_rows: list[dict[str, Any]]) -> str:
             f"<td>{'—' if r['average'] is None else r['average']}</td>"
             f"<td>{vs_cell}</td>"
             f"<td>{'—' if rank is None else format(rank, ',')}</td>"
+            f"<td>{_team_set_cell(r.get('carried_over'))}</td>"
             "</tr>"
         )
     return (
         '<div class="table-scroll" role="region" '
         'aria-label="Team performance table" tabindex="0">'
         '<table><caption class="sr-only">Official team points and rank by gameweek; '
-        'rows marked live or review are provisional.</caption><thead><tr>'
+        'rows marked live or review are provisional; "not set" means no transfers, '
+        'chip, XI or captain change from the previous gameweek.</caption><thead><tr>'
         '<th scope="col">GW</th><th scope="col">pts</th><th scope="col">avg</th>'
-        '<th scope="col">vs avg</th><th scope="col">rank</th></tr></thead><tbody>'
+        '<th scope="col">vs avg</th><th scope="col">rank</th>'
+        '<th scope="col">team</th></tr></thead><tbody>'
         + "".join(body)
         + "</tbody></table></div>"
     )
@@ -510,7 +519,10 @@ def mae_table_html(mae_rows: dict[int, dict]) -> str:
 
 def progress_card_html(progress: dict[str, Any] | None) -> str:
     if progress is None:
-        return '<p class="progress-card">No sanitized forecast progress is published yet.</p>'
+        return (
+            '<p class="progress-card">No pre-deadline forecast for the next gameweek '
+            "has been saved and read back yet.</p>"
+        )
     gw = int(progress["gameweek"])
     forecast = progress["forecast"]
     observed = progress["saved_team_observation"]
@@ -917,6 +929,7 @@ PAGE = """<!DOCTYPE html>
     outline: 2px solid #dff36a;
     outline-offset: 2px;
   }}
+  .not-set {{ color: #ffb454; font-weight: 600; }}
   .note {{
     font-size: 11px;
     line-height: 1.45;
@@ -1327,9 +1340,10 @@ def validate_page(page: str) -> None:
         ':focus-visible',
         PORTFOLIO_URL,
         'aria-label="Club preview pages"',
-        "Unscored; not actual points.",
     )
     missing = [token for token in required if token not in page]
+    if "forecast progress</h3>" in page and "Unscored; not actual points." not in page:
+        missing.append("Unscored; not actual points.")
     if missing:
         raise ValueError(f"generated board is missing required tokens: {missing}")
     if page.count("<h1") != 1:
@@ -1417,6 +1431,17 @@ def build_page(results_path: Path, *, bootstrap: dict | None = None) -> str:
     teams = official_teams(bootstrap)
     ctx = gw_context(bootstrap)
     results_text = results_path.read_text(encoding="utf-8") if results_path.exists() else ""
+    entry_id = configured_entry_id()
+    started_gw = int(ctx.get("current_gw") or 0)
+    if progress is not None and int(progress["gameweek"]) <= started_gw:
+        # A pre-deadline forecast only describes the team until its gameweek
+        # starts. Older records must never stand in for the current team.
+        if entry_id is None:
+            raise SystemExit(
+                f"latest sanitized progress is GW{progress['gameweek']} but GW{started_gw} "
+                "has started; set FPLBENCH_ENTRY_ID so the board shows the official team"
+            )
+        progress = None
     if progress is not None:
         shown_gw = int(progress["gameweek"])
         observation = progress["saved_team_observation"]
@@ -1424,7 +1449,6 @@ def build_page(results_path: Path, *, bootstrap: dict | None = None) -> str:
         picks: dict[str, Any] = {"entry_history": {}}
         team_rows = parse_team_rows(results_text)
     else:
-        entry_id = configured_entry_id()
         if entry_id is None:
             raise SystemExit(
                 "no sanitized saved-team observation; set FPLBENCH_ENTRY_ID for the private fallback"
@@ -1481,6 +1505,17 @@ def build_page(results_path: Path, *, bootstrap: dict | None = None) -> str:
     else:
         score_status = "provisional"
         state_note = f"GW{shown_gw} is live; points and rank remain provisional."
+
+    if progress is None:
+        shown_row = next((r for r in team_rows if r["gw"] == shown_gw), None)
+        if shown_row is not None and shown_row.get("carried_over"):
+            state_note += (
+                f" The GW{shown_gw} team was not set: no transfers, chip, XI or captain "
+                f"change from GW{shown_gw - 1}."
+            )
+        next_gw = ctx.get("next_gw")
+        if next_gw is not None and int(next_gw) > shown_gw:
+            state_note += f" No GW{next_gw} team has been saved and read back yet."
 
     generated_at = dt.datetime.now(dt.timezone.utc)
     page = PAGE.format(
