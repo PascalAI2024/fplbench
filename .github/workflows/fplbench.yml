@@ -19,6 +19,10 @@ name: fplbench
     - cron: "5 15 * * 4"
     # Tuesdays 10:00 UTC — after most GWs have finished.
     - cron: "0 10 * * 2"
+    # Mondays 10:00 UTC — Monday-evening deadlines after a round that ends
+    # Sunday (GW13 2026-27: deadline Monday 18:30 UTC). Forecasts cannot run
+    # earlier: the history check fails closed while the prior round is live.
+    - cron: "0 10 * * 1"
     # Sat/Sun/Mon 21:40 UTC — matchday scoreboard refresh after most matches
     # (scoring self-skips unverified GWs; team tracking + card + board pick
     # up live points).
@@ -65,6 +69,7 @@ jobs:
       github.ref == 'refs/heads/main' && (
         github.event_name == 'schedule' && github.event.schedule == '0 15 * * 5'
         || github.event_name == 'schedule' && github.event.schedule == '5 15 * * 4'
+        || github.event_name == 'schedule' && github.event.schedule == '0 10 * * 1'
         || github.event_name == 'workflow_dispatch' && inputs.run_pre_deadline
       )
     steps:
