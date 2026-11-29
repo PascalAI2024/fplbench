@@ -39,4 +39,4 @@ The model's own squad in the official FPL game. Rewritten from the official API 
 | 9 | 57 | 47 | +10 | Haaland | 1,548,235 | 568 |
 | 10 | 64 | 55 | +9 | B.Fernandes | 1,447,641 | 632 |
 | 11 | 29 | 35 | -6 | B.Fernandes | 1,719,846 | 661 |
-| 12 (live) | 10 | 11 | -1 | B.Fernandes | 1,830,149 | 671 |
+| 12 (live) | 10 | 11 | -1 | B.Fernandes | 1,832,439 | 671 |
