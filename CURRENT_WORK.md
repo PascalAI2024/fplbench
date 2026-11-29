@@ -1,5 +1,113 @@
 # fplbench — current work
 
+## November 27, 2026: GW12 blocked before dispatch or team changes
+
+**BLOCKED_COORDINATION; not success/no-op.** Official FPL bootstrap checked at 17:00:52 UTC confirms next event GW12, deadline 18:30 UTC / 13:30 EST, with 89.12 minutes remaining. Required Jarvis MCP policy, board, briefing and work-item calls remain unavailable in this scheduled session. No workflow dispatched or team changes made. No forecast selected, live squad verified, or GitHub/Hugging Face publication/results verified. Git status and remote inspection also failed with missing GIT_CONFIG_KEY_0; no fetch/pull/reset/commit/push or credential changes.
+
+Recovery: restore the scheduled Jarvis connection and Git configuration, then rerun before the 18:10 UTC / 13:10 EST safety cutoff. Chrome sign-in failed in the prior cockpit attempt; current authentication has not been checked. If automation cannot recover, set the team manually before 18:30 UTC / 13:30 EST. A recovery todo is queued locally; Butler's per-minute call budget was exhausted. No durable Jarvis claim or shared-continuation update was possible; persisted cursor preserved.
+
+Same automation updated through supported tool and scheduler read back: GW13 deadline December 1 18:30 UTC; one execution December 1 17:00 UTC / noon America/New_York (EST), exactly 90 minutes before deadline. No duplicate or periodic routine. Evidence: [.evidence/gw12-routine/receipt.json](.evidence/gw12-routine/receipt.json) and schedule-readback.json. Earlier handoff and logs preserved.
+
+
+## November 21, 2026: GW11 blocked before dispatch or team changes
+
+**BLOCKED_COORDINATION; not success/no-op.** Official FPL bootstrap checked at 2026-11-21T09:30:40.862535+00:00 confirms next event GW11, deadline 11:00 UTC / 06:00 EST, with 89.32 minutes remaining. Jarvis MCP coordination methods are unavailable in this session, so required policy, board, briefing and work-item claim cannot be completed. Per the coordination boundary, no GitHub workflow dispatched, no Chrome/team mutation, no forecast selected or save verified. Git status/remote inspection also failed with missing GIT_CONFIG_KEY_0; no fetch/pull/reset/commit/push or credential changes. GitHub/Hugging Face publication and post-GW results were not verified this attempt.
+
+Required action: restore the Jarvis connection and rerun the routine before the safe deadline cutoff, or set the team manually before 06:00 EST. Recovery request was queued locally with todo; Butler is unreachable because JARVIS_MCP_TOKEN is absent. The queue is not a durable Jarvis work-item claim. Shared continuation and existing briefing cursor remain unchanged.
+
+Same automation updated through the supported tool and live scheduler verified: GW12 deadline November 27 18:30 UTC; one execution November 27 17:00 UTC / noon America/New_York (EST), exactly 90 minutes before deadline. No polling or duplicate routine. Evidence: [.evidence/2026-11-21/gw11-routine-receipt.json](.evidence/2026-11-21/gw11-routine-receipt.json) and schedule-readback.json. Prior handoff and logs preserved.
+
+**Cockpit rerun attempt, 10:05-10:10 UTC (t13): blocked on sign-in, nothing changed on the team.** Jarvis coordination works from the cockpit; board item `fplbench-live-operations/fplbench-gw11-deadline-20261121` is claimed and blocked. The GW11 forecast is on `origin/main` `5fc8d49` (672 rows). Chrome on the PC is signed out of fantasy.premierleague.com: `/api/me/` returns `player: null`, the site shows "Log in" and the account page asks for a password, which the cockpit does not enter. The owner was notified at 10:08 UTC on the terminal only (mobile push not sent). Advisory plan from public squad data (`approximate_selling_prices` true, so not a plan to auto-apply): Groß out, Amad in on the free transfer, no hit; captain Rogers, vice B.Fernandes; bench Kinsky, Tavernier, Diop, Aina; projected 53.74 against 52.25 holding. `plan_transfers.py` needs `cbc` on `PATH` and this PC has none; that run put PuLP's bundled CBC folder on `PATH`. The cockpit rechecks the sign-in every three minutes until 10:40 UTC and runs steps 3-8 of `scripts/friday_lineup.prompt.md` if the session appears. Still open: why the 09:30 UTC scheduled session had no `JARVIS_MCP_TOKEN` and no git config.
+
+**Outcome, 10:40 UTC: FAILED, GW11 not set by the routine.** Ten sign-in checks from 10:07 to 10:39:39 UTC all showed "Log in"; the watch stopped at the 20-minute cutoff and its Chrome tab is closed. No transfer, no lineup write, no workflow dispatch, no publication. Unless the owner set the team by hand before 11:00 UTC, GW11 plays as saved for GW10 (captain B.Fernandes, vice Enzo, Groß kept). Board item `fplbench-gw11-deadline-20261121` is failed with this reason. Before the GW12 run (November 27 17:00 UTC): sign Chrome back in to FPL, and fix the scheduled session's missing Jarvis token and git config.
+
+
+## November 6, 2026: GW10 saved; team-results publication still blocked
+
+**Live team VERIFIED SUCCESS_CHANGED**, saved and reloaded in authenticated Chrome at 2026-11-06T17:10:21.114188+00:00, before the official 18:30 UTC deadline. Final deadline check 17:10:01 UTC, 79.97 minutes remaining. Model Ndiaye -> Enzo at actual UI prices (5.8m sale / 6.9m purchase), one free transfer, zero hit; bank 0.4m, no chip.
+
+All 15 saved positions verified: Pickford; Tarkowski, Disasi, Konsa; Tavernier, Groß, Rogers, Enzo (VC), B.Fernandes (C); Evanilson, Haaland. Bench in order: Kinsky, Aina, Calvert-Lewin, Diop. Model projection 57.1265; gain 1.5454 versus holding. These are forecasts, not results.
+
+Pre workflow [42258065847](https://github.com/PascalAI2024/fplbench/actions/runs/42258065847) succeeded; committed forecast `b709aa9ce515d0d6c06408475b1dcd8587e6b848`, SHA256 `d1fbc7553c332e769a2eced3b827e1c83715c6a80c0c6c11ee49398318cc24c8`. Validated 670 unique IDs, finite e_points_final, GW10, owned coverage 15/15. HF pre Space revision `5013e7021f2f4b4f05273fc495b76c07a8aa8391` and live page bodies verified before team changes.
+
+Serialized post workflow [42258430918](https://github.com/PascalAI2024/fplbench/actions/runs/42258430918) succeeded for officially finished and data-checked GW9. GitHub RESULTS.md, HF dataset card and live board verified GW9 model MAE 0.9373 (669 players), FPL MAE 1.0145. Final Space `7b5bf12661f55a5836029e29777dcd6104e4500f`; dataset `ec41cb1feb22e7cc19812b01cd4aaedaf5a3b7d5`. Live index and Man City page bodies match immutable Space revision. GW10 forecast unchanged.
+
+**Remaining blocker:** missing Actions secret `FPLBENCH_ENTRY_ID` prevents sanitized team-results rows for GW6-GW9. Table preserved through GW5. Owner must restore the secret to entry 4770634 and rerun the existing post-GW workflow. No secret changed. Overall partial; live-team update verified successful.
+
+Same automation rescheduled through supported tool and live scheduler read back: GW11 deadline November 21 11:00 UTC; one execution November 21 09:30 UTC / 04:30 America/New_York (EST UTC-05:00), exactly 90 minutes before deadline. No polling. Do not repeat GW10 changes for this forecast. Local HEAD preserved at 8cb665316668999f831f7a330c68e7b0c11fb3f4, fetch only; unrelated dirty work preserved. No Kaggle publication.
+
+Evidence: [.evidence/2026-11-06/gw10-routine-receipt.json](.evidence/2026-11-06/gw10-routine-receipt.json), final-lineup-dom.txt, after-transfer-dom.txt, model-plan.json, schedule-readback.json. Jarvis fplbench-live-operations / fplbench-gw10-deadline-20261106. Shared continuation projects/fplbench/2026-09-18-deadline-routine.md.
+
+## October 31, 2026: GW9 saved; team-results publication still blocked
+
+**Live team VERIFIED SUCCESS_CHANGED**, saved and reloaded in authenticated Chrome at approximately 09:39 UTC, before the official 11:00 UTC deadline. Last deadline check 2026-10-31T09:38:50.446744+00:00, 81.16 minutes remaining. Model Schuster -> Disasi at actual UI prices (4.5m sale / 4.4m purchase), one free transfer, zero hit; bank 1.5m, zero FT remaining, no chip.
+
+All 15 saved positions verified: Pickford; Tarkowski, Disasi, Konsa; Tavernier, Groß, Rogers (VC), Ndiaye; Calvert-Lewin, Evanilson, Haaland (C). Bench in order: Kinsky, B.Fernandes, Diop, Aina. Model projection 59.0542; gain 2.2933 versus holding. These are forecasts, not results.
+
+Pre workflow [41189145017](https://github.com/PascalAI2024/fplbench/actions/runs/41189145017) succeeded; forecast commit `41339d6844ffd16b5b21ccdbb7af79b8a0587144`, SHA256 `32c0b6cac6ba034ff4b856ad3ecde23cf7f1c872679e1eef0ef646c09ef26d76`. Validated 669 unique IDs, finite e_points_final, GW9, owned coverage 15/15. HF Space pre revision `ff9b0bbb4b4d31a951f0cf0df06dac6eec225174` and live GW9 page read back before team changes.
+
+Serialized post workflow [41189471093](https://github.com/PascalAI2024/fplbench/actions/runs/41189471093) succeeded for officially finished and data-checked GW8. GitHub RESULTS.md, HF dataset card and live board verified GW8 model MAE 1.0737 (668 players), FPL MAE 1.2969. Final Space `fe51e5faf8d7601ce3b5c6d6c997712da5eb82ef`; dataset `06d70f9e2d2baa9ad138892a28055fec1beb7f09`. GW9 forecast hash unchanged.
+
+**Remaining blocker:** missing Actions secret `FPLBENCH_ENTRY_ID` prevents sanitized team-results rows for GW6/GW7/GW8. Table preserved through GW5. Owner must restore the secret to entry 4770634 and rerun the existing post-GW workflow. No secret changed. Overall partial; live-team update verified successful.
+
+Same automation rescheduled and live scheduler read back: GW10 deadline November 6 18:30 UTC; one execution November 6 17:00 UTC / noon America/New_York (EST UTC-05:00), exactly 90 minutes before deadline. No polling. Do not repeat GW9 changes for this forecast. Local HEAD preserved, fetch only, unrelated dirty work preserved.
+
+Evidence: [.evidence/2026-10-31/gw9-routine-receipt.json](.evidence/2026-10-31/gw9-routine-receipt.json), verified-team.png, verified-lineup-dom.txt, model-plan.json, schedule-readback.json. Jarvis fplbench-live-operations / fplbench-gw9-deadline-20261031. Shared continuation projects/fplbench/2026-09-18-deadline-routine.md.
+
+## October 23, 2026: GW8 saved; team-results publication still blocked
+
+**Live team VERIFIED SUCCESS_CHANGED**, saved and reloaded in the existing authenticated Chrome at approximately 16:10 UTC, before the official 17:30 UTC deadline. Final deadline check was 2026-10-23T16:10:24.943448Z (79.6 minutes remaining). Model-selected Anderson -> Ndiaye at actual UI prices (£6.3m sale / £5.8m purchase), one free transfer, zero hit. Bank £1.4m, zero free transfers remain, no chip.
+
+All 15 saved positions verified: Kinsky; Tarkowski, Diop, Konsa; B.Fernandes (C), Tavernier, Groß, Rogers (VC), Ndiaye; Evanilson, Haaland. Bench: Pickford, Calvert-Lewin, Aina, Schuster. Model projection 51.7802, gain 3.3453 versus holding; these are predictions, not results.
+
+Pre-deadline workflow [39983556270](https://github.com/PascalAI2024/fplbench/actions/runs/39983556270) succeeded. Matching GW8 forecast committed at `8adf69d5d343b62c5c249605ee21238939b18ff7`, SHA-256 `f6c107ae642eb315078f4b37c8143e67cc0949da32f5e6ebed5b7d875d7ff58f`: 668 unique IDs, finite final expectations, actual owned-squad coverage 15/15. HF Space revision `f443cd5147a97443c9aa40dc74570009be52153c` and live pages verified before team changes.
+
+Serialized post-GW workflow [39984244857](https://github.com/PascalAI2024/fplbench/actions/runs/39984244857) succeeded for officially finished and data-checked GW7. GitHub RESULTS.md, HF dataset card and live board read back GW7 model MAE 1.0275 (667 players), versus FPL 1.2828. Final origin commit `1914f495c6ea83ea20474adce6edafe165599139`; Space revision `13e754cf7c026934f51212c396b2667789377798`; dataset revision `6fa0a098efef7e8807a3f0c4f7c289c8ee286efa`. GW8 forecast hash remained unchanged.
+
+**Remaining blocker:** missing repository Actions secret `FPLBENCH_ENTRY_ID` still prevents sanitized team-results rows for GW6/GW7; the workflow preserved the table through GW5. Owner action: restore that secret to entry 4770634, then rerun the existing post-GW workflow and verify team rows. No secret changed. Overall routine is partial; the live-team update is verified successful.
+
+Same automation rescheduled and scheduler read back for GW9: official deadline October 31 11:00 UTC; execution October 31 09:30 UTC / 05:30 America/New_York (EDT), 90 minutes before deadline. One occurrence only, no polling. Do not repeat GW8 team changes for this forecast. Local HEAD remains 8cb665316668999f831f7a330c68e7b0c11fb3f4; fetched origin/main only and preserved existing dirty work.
+
+Evidence: [.evidence/2026-10-23/gw8-routine-receipt.json](.evidence/2026-10-23/gw8-routine-receipt.json), saved-team.png, saved-team-dom.txt, plan.json; log outputs/friday_lineup_log.md. Jarvis project fplbench-live-operations, item fplbench-gw8-deadline-20261023; shared continuation projects/fplbench/2026-09-18-deadline-routine.md.
+
+## October 17, 2026: GW7 saved; team-results publication blocked
+
+**Live team VERIFIED SUCCESS_CHANGED**, reloaded in the existing authenticated Chrome
+before the official 10:00 UTC deadline. The model selected Szoboszlai to Tavernier
+at actual UI prices (£6.8m sale / £6.1m purchase), using one free transfer for zero
+points. Bank £0.9m; zero free transfers remain; no chips. All 15 positions verified:
+Kinsky; Tarkowski, Aina, Konsa; B.Fernandes, Tavernier (VC), Groß, Rogers;
+Calvert-Lewin, Evanilson, Haaland (C). Bench: Pickford, Anderson, Diop, Schuster.
+Model projection 64.3681 points, gain 3.2466 versus holding; these are not results.
+
+Pre-deadline workflow [39017750447](https://github.com/PascalAI2024/fplbench/actions/runs/39017750447)
+succeeded and committed the 667-player GW7 forecast at
+`6cd0d0c17e0c00a3e08dcd706eb66cffa38f8f47`. SHA-256
+`021437724f3d640b7060ef869f60baa78e003fac92a14a308f053763183a1e3a`.
+Every ID is unique, every final expectation finite, and all owned players covered.
+The official-history repair passed live. Native official CBC 2.10.13 was used
+through a process-local PATH; no persistent environment or credential changes.
+
+Post-GW recovery [39017933252](https://github.com/PascalAI2024/fplbench/actions/runs/39017933252)
+succeeded for officially finished and data-checked GW6. Public GitHub results,
+HF dataset card, and board show GW6 model MAE 1.0507 (667 players). Final Space
+revision `302b4b9486db96477c55e5eb6e70be6a448eeaa3`, dataset revision
+`d5ce2d6ff9cd31c75b14e34f3a247dc69d8d8436`; read back live.
+**Remaining blocker:** Actions has no `FPLBENCH_ENTRY_ID`, so the workflow preserved
+the existing sanitized team table and did not publish its GW6 row. Owner action:
+restore the repository Actions secret to `4770634`, then rerun the existing post-GW
+workflow and verify the team row. No secret was changed in this run. Overall routine
+is partial because of this publication gap; live-team update is verified successful.
+
+Same automation rescheduled and scheduler read back: GW8 deadline October 23
+17:30 UTC; next run October 23 16:00 UTC / noon America/New_York (EDT), 90 minutes
+before deadline. No duplicate routine or periodic polling. Do not repeat GW7 team
+changes for this forecast. Local HEAD remains 8cb6653; fetched origin/main only,
+no pull/reset/commit/push. Private UI evidence is ignored, never published.
+Receipt: `.evidence/2026-10-17/gw7-routine-receipt.json` and saved-team screenshot.
+Jarvis: `fplbench-live-operations/fplbench-gw7-deadline-20261017`; shared continuation
+`projects/fplbench/2026-09-18-deadline-routine.md`.
+
 ## October 10, 2026: official live-history acquisition repair
 
 Manual pre-deadline run
