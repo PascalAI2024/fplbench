@@ -26,8 +26,16 @@ from fplbench.paths import MODELS, PREDS, PROCESSED
 TRAIN_SEASONS = {"2021-22", "2022-23", "2023-24", "2024-25"}
 VAL_SEASON = "2025-26"
 # DefCon scoring started 2025-26. Time-split that season instead of using 2024-25.
+# PROVENANCE (not a clean holdout): DefCon labels exist ONLY in 2025-26 (defensive-
+# contribution stats and defcon_hit are empty for 2021-22..2024-25, so a head "trained
+# through 2024-25 only" has zero positive labels). The holdout head trains on 2025-26
+# GW<=28; ``pred_defcon`` on val_2025-26.csv GW<=28 is therefore in-sample, and the live
+# defcon.joblib is refit on ALL labelled 2025-26 GWs. Only 2025-26 GW>28 metrics are a
+# time-split holdout, and the live 2026-27 gameweeks are the first untouched DefCon data.
+# See docs/DEFCON_PROVENANCE.md.
 DEFCON_SEASON = "2025-26"
 DEFCON_TRAIN_GW_MAX = 28
+DEFCON_CLEAN_HOLDOUT = False
 
 
 def _xy(
@@ -354,6 +362,8 @@ def train(panel_path: Path | None = None) -> dict:
     X_dc, y_dc = _defcon_train_xy(df, feats)
     defcon_model = _fit_classifier(X_dc, y_dc)
     # Refit on the full labelled 2025-26 season for the live artefact after scoring the holdout head.
+    # This live head has seen every labelled 2025-26 GW, so it is NOT a clean holdout (see
+    # DEFCON_CLEAN_HOLDOUT / docs/DEFCON_PROVENANCE.md); keep it for the live board.
     X_dc_all, y_dc_all = _xy(defcon_src[labelled], "defcon_hit", feats)
 
     X_pts, y_pts = _xy(train_df, "total_points", feats)

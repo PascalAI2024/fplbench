@@ -135,9 +135,15 @@ first-party historical holdout results, not independent validation:
 
 | Measure | MAE | Boundary |
 | --- | ---: | --- |
-| Published base-points score (`pred_points_decomposed`) | **0.8764** | Held-out season |
+| Published base-points score (`pred_points_decomposed`) | **0.8764** | Held-out season; the head was chosen on this same season, so treat as optimistic |
 | Rolling last-five baseline | 1.0534 | Same finite-row mask |
 | Scraped post-match `xP` comparator | 1.0683 | Comparator only; never a feature |
+
+Selection protocol (draft, pending review): the head is now locked using only
+2021-22 to 2024-25 walk-forward folds (decomposed won all three; pooled MAE 0.9157 vs
+1.0321 raw) before 2025-26 is scored. 2025-26 was already known when the protocol was
+written, so the untouched holdout is the live 2026-27 record. See
+`docs/SELECTION_PROTOCOL.md`.
 
 DefCon holdout interpretation is restricted to gameweeks after the classifier
 training window. The full evidence, masks, charts, and current caveats are in
@@ -146,7 +152,9 @@ the [GitHub repository](https://github.com/PascalAI2024/fplbench).
 ## Known limitations
 
 - GW1 is a cold start with no current-season form.
-- The DefCon classifier currently has one historical rules season.
+- The DefCon classifier currently has one historical rules season. It trains on
+  2025-26 GW <= 28 (the live head on all labelled 2025-26 GWs), so only GW > 28 is a
+  time-split holdout; no DefCon labels exist before 2025-26 (`docs/DEFCON_PROVENANCE.md`).
 - Historical double-gameweek lags are protected; live double-gameweek
   prediction still fails closed with `NotImplementedError`.
 - TabFM appears only as a research comparison under its non-commercial

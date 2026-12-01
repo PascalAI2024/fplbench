@@ -32,6 +32,7 @@ import html
 import json
 import posixpath
 import re
+import subprocess
 import sys
 import unicodedata
 from html.parser import HTMLParser
@@ -56,6 +57,7 @@ from track_team import (  # noqa: E402
     parse_team_rows,
 )
 
+from fplbench.paths import LIVE_SEASON  # noqa: E402
 from fplbench.score import split_results_md  # noqa: E402
 
 GITHUB_URL = "https://github.com/PascalAI2024/fplbench"
@@ -65,6 +67,7 @@ RESULTS_URL = f"{GITHUB_URL}/blob/main/RESULTS.md"
 DEFAULT_OUT = ROOT / "outputs" / "board"
 DEFAULT_RESULTS = ROOT / "RESULTS.md"
 DEFAULT_PROGRESS_DIR = ROOT / "outputs" / "progress"
+DEFAULT_PREDICTIONS_DIR = ROOT / "outputs" / "predictions"
 
 POS_BY_TYPE = {1: "GK", 2: "DEF", 3: "MID", 4: "FWD"}
 # Vertical placement per XI row, % of pitch height (GK at the bottom).
@@ -376,6 +379,83 @@ def load_latest_progress(root: Path = DEFAULT_PROGRESS_DIR) -> dict[str, Any] | 
     return max(records, key=lambda item: int(item["gameweek"])) if records else None
 
 
+# ------------------------------------------------- frozen forecast evidence
+
+
+def _parse_utc(value: Any) -> dt.datetime | None:
+    """Parse an ISO timestamp (``Z`` or offset) into an aware datetime, else None."""
+    if not value:
+        return None
+    try:
+        when = dt.datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return when if when.tzinfo is not None else None
+
+
+def _git_last_commit_time(path: Path, *, repo: Path = ROOT) -> dt.datetime | None:
+    """Committer time of the newest commit touching ``path`` (None if unknown)."""
+    try:
+        done = subprocess.run(
+            ["git", "log", "-1", "--format=%cI", "--", str(path)],
+            cwd=repo,
+            capture_output=True,
+            text=True,
+            timeout=15,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if done.returncode != 0:
+        return None
+    return _parse_utc(done.stdout.strip())
+
+
+def find_frozen_forecast(
+    gameweek: int,
+    deadline_iso: str | None,
+    *,
+    predictions_dir: Path | None = None,
+    commit_time: Any = None,
+) -> dict[str, Any] | None:
+    """Evidence that a model forecast for ``gameweek`` was frozen before its deadline.
+
+    Reads ``outputs/predictions/gw{N}_<season>.csv``. ``pre_deadline`` is True only
+    when the file's newest commit is earlier than the official deadline, False
+    when it is later, and None when either time cannot be established (e.g. the
+    file is untracked). This never scores anything and never implies a saved team.
+    """
+    folder = predictions_dir if predictions_dir is not None else DEFAULT_PREDICTIONS_DIR
+    path = folder / f"gw{int(gameweek)}_{LIVE_SEASON}.csv"
+    if not path.is_file():
+        return None
+    try:
+        with path.open(newline="", encoding="utf-8") as handle:
+            rows = list(csv.DictReader(handle))
+        events = {int(float(row.get("event") or 0)) for row in rows}
+    except (OSError, ValueError, csv.Error):
+        return None
+    if not rows or events != {int(gameweek)}:
+        return None
+    committed = (commit_time or _git_last_commit_time)(path)
+    deadline = _parse_utc(deadline_iso)
+    pre_deadline: bool | None = None
+    if committed is not None and deadline is not None:
+        pre_deadline = committed < deadline
+    return {
+        "gameweek": int(gameweek),
+        "rows": len(rows),
+        "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+        "committed_at": committed,
+        "deadline": deadline,
+        "pre_deadline": pre_deadline,
+    }
+
+
+def _utc_label(when: dt.datetime | None) -> str:
+    return when.astimezone(dt.timezone.utc).strftime("%Y-%m-%d %H:%M UTC") if when else "—"
+
+
 # ---------------------------------------------------------------- rendering
 
 
@@ -517,11 +597,41 @@ def mae_table_html(mae_rows: dict[int, dict]) -> str:
     )
 
 
-def progress_card_html(progress: dict[str, Any] | None) -> str:
+def frozen_forecast_card_html(frozen: dict[str, Any]) -> str:
+    """Status card for a frozen model forecast that has no saved-team record yet."""
+    gw = int(frozen["gameweek"])
+    committed = _utc_label(frozen["committed_at"])
+    deadline = _utc_label(frozen["deadline"])
+    pre = frozen["pre_deadline"]
+    if pre is True:
+        timing = f"committed {committed}, before the {deadline} deadline"
+    elif pre is False:
+        timing = (
+            f"committed {committed}, after the {deadline} deadline, "
+            "so it is not counted as a pre-deadline forecast"
+        )
+    else:
+        timing = "its commit time could not be checked against the deadline here"
+    return (
+        '<section class="progress-card" aria-labelledby="progress-heading">'
+        f'<h3 id="progress-heading">GW{gw} forecast status</h3>'
+        f'<p><strong>Frozen forecast:</strong> {int(frozen["rows"])} players · '
+        f'SHA {html.escape(str(frozen["sha256"])[:12])}… · {html.escape(timing)}.</p>'
+        f"<p><strong>Status:</strong> unscored; not actual points. No saved team has "
+        f"been read back for GW{gw} yet, so no team projection is shown.</p>"
+        "</section>"
+    )
+
+
+def progress_card_html(
+    progress: dict[str, Any] | None, frozen_forecast: dict[str, Any] | None = None
+) -> str:
     if progress is None:
+        if frozen_forecast is not None:
+            return frozen_forecast_card_html(frozen_forecast)
         return (
-            '<p class="progress-card">No pre-deadline forecast for the next gameweek '
-            "has been saved and read back yet.</p>"
+            '<p class="progress-card">No frozen forecast file for the next gameweek '
+            "has been found yet, and no saved team has been read back.</p>"
         )
     gw = int(progress["gameweek"])
     forecast = progress["forecast"]
@@ -1028,7 +1138,7 @@ PAGE = """<!DOCTYPE html>
   <header class="topbar">
     <div class="brand">fplbench<b>board</b><span class="live-pill">GW{shown_gw} {score_status}</span></div>
     <div class="stat"><em>Showing</em><strong>GW{shown_gw}</strong></div>
-    <div class="stat lime"><em>{deadline_label}</em><strong id="countdown">—</strong></div>
+    <div class="stat lime"><em>{deadline_label}</em><strong id="countdown">{deadline_text}</strong></div>
     <div class="stat gold"><em>Captain</em><strong>{captain}</strong></div>
     <div class="stat"><em>GW pts</em><strong>{gw_pts}</strong></div>
     <div class="stat"><em>Total pts</em><strong>{total_pts}</strong></div>
@@ -1475,9 +1585,26 @@ def build_page(results_path: Path, *, bootstrap: dict | None = None) -> str:
     if deadline and ctx.get("next_gw") is not None:
         deadline_label = f"GW{ctx['next_gw']} deadline"
         deadline_js = f'"{deadline}"'
+        # Static text for no-JS readers and snapshots; the countdown script replaces it.
+        deadline_text = _utc_label(_parse_utc(deadline))
     else:
         deadline_label = "Next deadline"
         deadline_js = "null"
+        deadline_text = "—"
+
+    frozen_forecast = None
+    if progress is None:
+        deadlines = {
+            int(event["id"]): event.get("deadline_time")
+            for event in bootstrap.get("events") or []
+            if event.get("id") is not None
+        }
+        for candidate in (ctx.get("next_gw"), ctx.get("current_gw")):
+            if candidate is None:
+                continue
+            frozen_forecast = find_frozen_forecast(int(candidate), deadlines.get(int(candidate)))
+            if frozen_forecast is not None:
+                break
 
     shown_event = next(
         (
@@ -1522,8 +1649,9 @@ def build_page(results_path: Path, *, bootstrap: dict | None = None) -> str:
         shown_gw=shown_gw,
         score_status=html.escape(score_status),
         state_note=html.escape(state_note),
-        progress_card=progress_card_html(progress),
+        progress_card=progress_card_html(progress, frozen_forecast),
         deadline_label=html.escape(deadline_label),
+        deadline_text=html.escape(deadline_text),
         deadline_js=deadline_js,
         captain=html.escape(str(captain)),
         gw_pts="—" if gw_pts is None else gw_pts,

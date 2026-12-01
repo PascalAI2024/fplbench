@@ -523,3 +523,97 @@ def test_board_refuses_stale_forecast_without_official_team(
         build_board.build_page(
             tmp_path / "missing-results.md", bootstrap=_season_bootstrap(current=12)
         )
+
+
+def _write_forecast(folder: Path, gw: int) -> Path:
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"gw{gw}_2026-27.csv"
+    path.write_text(f"id,web_name,event\n1,A,{gw}\n2,B,{gw}\n", encoding="utf-8", newline="")
+    return path
+
+
+def test_frozen_forecast_before_deadline_is_reported_without_scoring(tmp_path: Path):
+    import datetime as dt
+
+    _write_forecast(tmp_path, 13)
+    commit = dt.datetime(2026, 12, 1, 17, 5, 33, tzinfo=dt.timezone.utc)
+    found = build_board.find_frozen_forecast(
+        13, "2026-12-01T18:30:00Z", predictions_dir=tmp_path, commit_time=lambda _p: commit
+    )
+    assert found is not None and found["pre_deadline"] is True and found["rows"] == 2
+    card = build_board.progress_card_html(None, found)
+    assert "GW13 forecast status" in card
+    assert "before the 2026-12-01 18:30 UTC deadline" in card
+    assert "unscored; not actual points" in card
+    assert "No saved team has been read back for GW13 yet" in card
+    assert "verified" not in card.lower()
+    assert "No frozen forecast file" not in card
+
+
+def test_frozen_forecast_after_deadline_or_unknown_is_never_called_pre_deadline(tmp_path: Path):
+    import datetime as dt
+
+    _write_forecast(tmp_path, 13)
+    late = dt.datetime(2026, 12, 1, 19, 0, tzinfo=dt.timezone.utc)
+    after = build_board.find_frozen_forecast(
+        13, "2026-12-01T18:30:00Z", predictions_dir=tmp_path, commit_time=lambda _p: late
+    )
+    assert after is not None and after["pre_deadline"] is False
+    assert "not counted as a pre-deadline forecast" in build_board.progress_card_html(None, after)
+    unknown = build_board.find_frozen_forecast(
+        13, "2026-12-01T18:30:00Z", predictions_dir=tmp_path, commit_time=lambda _p: None
+    )
+    assert unknown is not None and unknown["pre_deadline"] is None
+    assert "could not be checked" in build_board.progress_card_html(None, unknown)
+
+
+def test_missing_or_mismatched_forecast_file_keeps_the_no_forecast_text(tmp_path: Path):
+    assert build_board.find_frozen_forecast(13, None, predictions_dir=tmp_path) is None
+    _write_forecast(tmp_path, 12).rename(tmp_path / "gw13_2026-27.csv")  # event column says 12
+    assert build_board.find_frozen_forecast(13, None, predictions_dir=tmp_path) is None
+    assert "No frozen forecast file" in build_board.progress_card_html(None, None)
+
+
+def test_board_uses_frozen_forecast_card_and_static_deadline_text(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    import datetime as dt
+
+    _write_forecast(tmp_path, 13)
+    monkeypatch.setattr(build_board, "DEFAULT_PREDICTIONS_DIR", tmp_path)
+    monkeypatch.setattr(
+        build_board,
+        "_git_last_commit_time",
+        lambda _p: dt.datetime(2026, 12, 1, 17, 5, 33, tzinfo=dt.timezone.utc),
+    )
+    monkeypatch.setattr(build_board, "load_latest_progress", lambda: None)
+    monkeypatch.setenv("FPLBENCH_ENTRY_ID", "4242")
+    monkeypatch.setattr(build_board, "fetch_picks", lambda _e, _c: (12, _picks()))
+    monkeypatch.setattr(build_board, "fetch_live_points", lambda _gw: {})
+    rows = [
+        {
+            "gw": gw,
+            "live": False,
+            "status": "final",
+            "points": 40 + gw,
+            "average": 50,
+            "vs_avg": gw - 10,
+            "captain": "P10",
+            "overall_rank": 1_000_000 + gw,
+            "total_points": 100 * gw,
+            "carried_over": False,
+        }
+        for gw in range(1, 13)
+    ]
+    monkeypatch.setattr(build_board, "build_team_rows", lambda _e: rows)
+    page = build_board.build_page(
+        tmp_path / "missing-results.md", bootstrap=_season_bootstrap(current=12)
+    )
+    assert "GW13 forecast status" in page
+    assert "before the 2026-12-01 18:30 UTC deadline" in page
+    assert "No pre-deadline forecast for the next gameweek" not in page
+    assert '<strong id="countdown">2026-12-01 18:30 UTC</strong>' in page
+    assert "No GW13 team has been saved and read back yet." in page
+    assert "4242" not in page
+    build_board.validate_page(page)
+

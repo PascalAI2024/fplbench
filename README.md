@@ -46,6 +46,10 @@ testable and public. It models minutes, points, and Defensive Contribution
 ## Holdout metrics (2025-26)
 
 First-party historical holdout evidence, rebuilt after the DGW lag repair.
+**Caveat (draft):** the published head was originally chosen on this same season, so
+0.8764 is optimistic. The head is now locked on 2021-22..2024-25 only; see
+[`docs/SELECTION_PROTOCOL.md`](docs/SELECTION_PROTOCOL.md) and
+[`docs/DEFCON_PROVENANCE.md`](docs/DEFCON_PROVENANCE.md).
 Common mask: `total_points`, `pred_points`, last-5 baseline, and `xp_scraped`
 all finite. Source: [`outputs/models/val_metrics.json`](outputs/models/val_metrics.json).
 
@@ -104,7 +108,12 @@ published comparison.
 ## Reproduce
 
 CBC must be installed as a native executable on `PATH`; the optimizer uses
-PuLP's `COIN_CMD` rather than PuLP's bundled solver.
+PuLP's `COIN_CMD` rather than PuLP's bundled solver. On 2026-12-01 the full
+test suite in the local draft worktree on DesktopPC reported 156 passed and 32
+failed. All 32 failures were `RuntimeError: CBC executable not found` (solver
+tests: test_transfers, test_pick_squad, test_bench, test_quantiles). CBC was
+not installed on that machine. Those failures are unrelated to the board-text
+and documentation changes on this branch.
 
 ```bash
 brew install cbc  # macOS; Ubuntu package: coinor-cbc
