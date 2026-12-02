@@ -1,6 +1,6 @@
-# DefCon head provenance (draft)
+# DefCon head provenance
 
-**Status:** on branch `docs/gw13-board-text-holdout-notes-20261201`. Not merged to main. Not on Hugging Face. The current DefCon model files were not changed.
+**Status:** on `main`, and summarised on the [live board](https://huggingface.co/spaces/x0me/fplbench-board). The current DefCon model files were not changed. `DEFCON_CLEAN_HOLDOUT = False` in `fplbench/train.py` records that this head is not a clean holdout.
 
 **Finding from the verification report:** the DefCon head trains on 2025-26 GW <= 28, so
 it is not a clean holdout.

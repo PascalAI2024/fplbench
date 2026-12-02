@@ -1,6 +1,6 @@
-# Points-head selection protocol (draft)
+# Points-head selection protocol
 
-**Status:** documentation of the local draft protocol, on branch `docs/gw13-board-text-holdout-notes-20261201`. Not merged to main. Not on Hugging Face. The lock JSON, selection scripts, and `train.evaluate()` wiring remain on the local draft branch `draft/fpl-holdout-gw13-20261201` and are not included in this documentation-only push.
+**Status:** on `main`, and summarised on the [live board](https://huggingface.co/spaces/x0me/fplbench-board) in the section "How the scores are kept honest." The lock JSON, selection scripts, and `train.evaluate()` wiring remain on the local draft branch `draft/fpl-holdout-gw13-20261201` and are not in this repository.
 
 ## Problem
 

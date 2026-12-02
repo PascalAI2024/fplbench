@@ -46,10 +46,16 @@ testable and public. It models minutes, points, and Defensive Contribution
 ## Holdout metrics (2025-26)
 
 First-party historical holdout evidence, rebuilt after the DGW lag repair.
-**Caveat (draft):** the published head was originally chosen on this same season, so
-0.8764 is optimistic. The head is now locked on 2021-22..2024-25 only; see
+The published **0.8764** is optimistic: the head was originally chosen on this
+same season. The choice is now locked using only 2021-22 through 2024-25
+(walk-forward 2022-23, 2023-24, 2024-25; decomposed won all three, pooled MAE
+0.9157 vs 1.0321). 2025-26 was then scored once from the saved predictions and
+is still 0.8764, but that is **not an untouched holdout** because the result was
+already known. The untouched holdout is live 2026-27, scored on the board after
+FPL data-checks each gameweek. See
 [`docs/SELECTION_PROTOCOL.md`](docs/SELECTION_PROTOCOL.md) and
-[`docs/DEFCON_PROVENANCE.md`](docs/DEFCON_PROVENANCE.md).
+[`docs/DEFCON_PROVENANCE.md`](docs/DEFCON_PROVENANCE.md). The same explanation
+is on the [live board](https://huggingface.co/spaces/x0me/fplbench-board).
 Common mask: `total_points`, `pred_points`, last-5 baseline, and `xp_scraped`
 all finite. Source: [`outputs/models/val_metrics.json`](outputs/models/val_metrics.json).
 
@@ -108,12 +114,12 @@ published comparison.
 ## Reproduce
 
 CBC must be installed as a native executable on `PATH`; the optimizer uses
-PuLP's `COIN_CMD` rather than PuLP's bundled solver. On 2026-12-01 the full
-test suite in the local draft worktree on DesktopPC reported 156 passed and 32
-failed. All 32 failures were `RuntimeError: CBC executable not found` (solver
-tests: test_transfers, test_pick_squad, test_bench, test_quantiles). CBC was
-not installed on that machine. Those failures are unrelated to the board-text
-and documentation changes on this branch.
+PuLP's `COIN_CMD` rather than PuLP's bundled solver. On 2026-12-01 a local run
+of the full test suite reported 156 passed and 32 failed. All 32 failures were
+`RuntimeError: CBC executable not found` (solver tests: test_transfers,
+test_pick_squad, test_bench, test_quantiles). CBC was not installed on that
+machine. This is a local result, not a run from the Space or from GitHub
+Actions; the board states the same caveat.
 
 ```bash
 brew install cbc  # macOS; Ubuntu package: coinor-cbc
@@ -229,10 +235,26 @@ The current freeze guard rejects post-deadline overwrites of an existing board.
 | Responsive benchmark board | https://huggingface.co/spaces/x0me/fplbench-board |
 | Portfolio | https://github.com/PascalAI2024/portfolio |
 
+The [live board](https://huggingface.co/spaces/x0me/fplbench-board) is generated
+from [`scripts/build_board.py`](scripts/build_board.py) on this repository's
+`main` branch. The page is laid out as:
+
+1. **This gameweek** — official starting XI and bench, plus the frozen-forecast
+   card (whether the forecast was committed before the deadline, and whether
+   the official team was read back). Unscored forecasts are labelled as such.
+2. **Team performance** — official points and overall rank, one row per
+   gameweek. Live and review values stay provisional.
+3. **How the scores are kept honest** — the scoring-method lock, the DefCon
+   not-clean-holdout flag, and the local test-suite result with the CBC caveat.
+4. **Model scoreboard** — live 2026-27 MAE vs FPL `ep_next`, including a chart
+   drawn from the same numbers as the table. A row is added only after FPL
+   marks the gameweek finished and data-checked.
+5. **Club previews** — current official FPL data for each club, not model scores.
+
 The published squad is represented by *The Leakage-Safe XI*. Its account
-identifier stays in private runtime configuration; the public board carries
-only the sanitized saved-state observation. Points and rank remain provisional
-until FPL completes its review, which the public board labels explicitly.
+identifier stays in private runtime configuration; the public board never
+embeds the entry id. Points and rank remain provisional until FPL completes
+its review, which the public board labels explicitly.
 
 The corrected export contains **139,029 rows and 165 columns**: 109,282 train
 rows and 29,747 validation rows. Its fixture key, same-GW lag contract, schema,
@@ -247,7 +269,7 @@ of the published `e_points_final` forecast vs FPL's own `ep_next` lands in
 | Limit | Detail |
 |-------|--------|
 | **GW1 cold start** | `mae_model_gw1 = 1.4352` — no in-season form yet |
-| **One DefCon season** | Labels only from 2025-26; classifier train uses GW ≤ 28, holdout GW > 28 |
+| **One DefCon season** | Labels only from 2025-26; not a clean holdout (`DEFCON_CLEAN_HOLDOUT = False`). The scoring head trains on GW ≤ 28, reported metrics use GW > 28, and the live model is refit on all labelled 2025-26 gameweeks. Earlier seasons have no labels, so a through-2024-25 retrain is not possible. |
 | **Live DGW not implemented** | Historical DGW lags are safe; live double-gameweek prediction still raises `NotImplementedError` |
 | **TabFM non-commercial** | `google/tabfm-1.0.0-pytorch` — research license only |
 | **Set-piece orders** | `penalties_order`, `corners_and_indirect_freekicks_order`, `direct_freekicks_order` exist in vaastav `players_raw.csv` for 2021-22…2025-26, but those files are **end-of-season snapshots**. Features use **prior-season** orders by `player_code` (first season / new players → 0). Live 2026-27 uses 2025-26. Same-season snapshot values are never treated as known mid-season. |
