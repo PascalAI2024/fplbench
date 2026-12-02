@@ -41,3 +41,4 @@ The model's own squad in the official FPL game. Rewritten from the official API 
 | 10 | 64 | 55 | +9 | B.Fernandes | 1,447,641 | 632 |
 | 11 | 29 | 35 | -6 | B.Fernandes | 1,719,846 | 661 |
 | 12 | 49 | 46 | +3 | B.Fernandes | 1,763,317 | 710 |
+| 13 (live) | 0 | 0 | 0 | Amad | 1,763,317 | 710 |
