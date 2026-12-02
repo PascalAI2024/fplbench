@@ -139,7 +139,7 @@ first-party historical holdout results, not independent validation:
 | Rolling last-five baseline | 1.0534 | Same finite-row mask |
 | Scraped post-match `xP` comparator | 1.0683 | Comparator only; never a feature |
 
-Selection protocol (draft, pending review): the head is now locked using only
+The points head is locked using only
 2021-22 to 2024-25 walk-forward folds (decomposed won all three; pooled MAE 0.9157 vs
 1.0321 raw) before 2025-26 is scored. 2025-26 was already known when the protocol was
 written, so the untouched holdout is the live 2026-27 record. See
