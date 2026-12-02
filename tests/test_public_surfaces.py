@@ -124,8 +124,13 @@ def test_board_is_responsive_accessible_and_explicitly_provisional(
     assert ':focus-visible' in page
     assert 'aria-live="polite"' not in page
     assert build_board.PORTFOLIO_URL in page
-    assert page.count("<a ") == 7
-    assert page.count('target="_blank" rel="noopener noreferrer"') == 6
+    assert 'href="#method"' in page
+    assert "How the scores are kept honest" in page
+    assert "DEFCON_CLEAN_HOLDOUT = False" in page
+    assert "156 passed and 32 failed" in page
+    external = page.count('target="_blank" rel="noopener noreferrer"')
+    assert external == 9  # 3 actions + 3 footer + 3 method-doc links
+    assert page.count("<a ") == external + 7  # skip link, 5 section jumps, 1 club
     assert 'href="teams/test/index.html"' in page
     for destination in (
         build_board.DATASET_URL,
@@ -543,11 +548,18 @@ def test_frozen_forecast_before_deadline_is_reported_without_scoring(tmp_path: P
     assert found is not None and found["pre_deadline"] is True and found["rows"] == 2
     card = build_board.progress_card_html(None, found)
     assert "GW13 forecast status" in card
-    assert "before the 2026-12-01 18:30 UTC deadline" in card
+    assert "before the 2026-12-01 18:30 UTC (1:30 PM ET) deadline" in card
     assert "unscored; not actual points" in card
     assert "No saved team has been read back for GW13 yet" in card
     assert "verified" not in card.lower()
     assert "No frozen forecast file" not in card
+    with_team = build_board.progress_card_html(
+        None, found, team_read_back=True, gw_state="live"
+    )
+    assert "The GW13 team on the pitch was read back from the official public FPL picks" in with_team
+    assert "No saved team has been read back for GW13 yet" not in with_team
+    assert "FPL has not finished GW13" in with_team
+    assert "unscored; not actual points" in with_team
 
 
 def test_frozen_forecast_after_deadline_or_unknown_is_never_called_pre_deadline(tmp_path: Path):
@@ -610,9 +622,9 @@ def test_board_uses_frozen_forecast_card_and_static_deadline_text(
         tmp_path / "missing-results.md", bootstrap=_season_bootstrap(current=12)
     )
     assert "GW13 forecast status" in page
-    assert "before the 2026-12-01 18:30 UTC deadline" in page
+    assert "before the 2026-12-01 18:30 UTC (1:30 PM ET) deadline" in page
     assert "No pre-deadline forecast for the next gameweek" not in page
-    assert '<strong id="countdown">2026-12-01 18:30 UTC</strong>' in page
+    assert '<strong id="countdown">2026-12-01 18:30 UTC (1:30 PM ET)</strong>' in page
     assert "No GW13 team has been saved and read back yet." in page
     assert "4242" not in page
     build_board.validate_page(page)

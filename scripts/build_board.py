@@ -597,11 +597,29 @@ def mae_table_html(mae_rows: dict[int, dict]) -> str:
     )
 
 
-def frozen_forecast_card_html(frozen: dict[str, Any]) -> str:
-    """Status card for a frozen model forecast that has no saved-team record yet."""
+def _when_label(when: dt.datetime | None) -> str:
+    """UTC label plus the Eastern clock time, e.g. ``2026-12-01 18:30 UTC (1:30 PM ET)``."""
+    label = _utc_label(when)
+    et = _et_label(when)
+    return f"{label} ({et})" if et else label
+
+
+def frozen_forecast_card_html(
+    frozen: dict[str, Any],
+    *,
+    team_read_back: bool = False,
+    gw_state: str | None = None,
+) -> str:
+    """Status card for a frozen model forecast.
+
+    ``team_read_back`` is True only when the team shown on the pitch for this
+    gameweek was actually read back from the official FPL picks in this build.
+    ``gw_state`` is ``"live"``, ``"review"`` or ``"verified"`` for the shown
+    gameweek (None when unknown) and drives the verification sentence.
+    """
     gw = int(frozen["gameweek"])
-    committed = _utc_label(frozen["committed_at"])
-    deadline = _utc_label(frozen["deadline"])
+    committed = _when_label(frozen["committed_at"])
+    deadline = _when_label(frozen["deadline"])
     pre = frozen["pre_deadline"]
     if pre is True:
         timing = f"committed {committed}, before the {deadline} deadline"
@@ -612,23 +630,44 @@ def frozen_forecast_card_html(frozen: dict[str, Any]) -> str:
         )
     else:
         timing = "its commit time could not be checked against the deadline here"
+    if team_read_back:
+        team = (
+            f"The GW{gw} team on the pitch was read back from the official public FPL "
+            "picks. No model projection is calculated for it here."
+        )
+    else:
+        team = (
+            f"No saved team has been read back for GW{gw} yet, so no team projection "
+            "is shown."
+        )
+    verification = {
+        "live": f" FPL has not finished GW{gw}, so nothing for it is verified.",
+        "review": f" FPL has finished GW{gw} but has not data-checked it, so nothing for it is verified yet.",
+        "verified": "",
+    }.get(gw_state or "", "")
     return (
         '<section class="progress-card" aria-labelledby="progress-heading">'
         f'<h3 id="progress-heading">GW{gw} forecast status</h3>'
         f'<p><strong>Frozen forecast:</strong> {int(frozen["rows"])} players · '
         f'SHA {html.escape(str(frozen["sha256"])[:12])}… · {html.escape(timing)}.</p>'
-        f"<p><strong>Status:</strong> unscored; not actual points. No saved team has "
-        f"been read back for GW{gw} yet, so no team projection is shown.</p>"
+        f"<p><strong>Status:</strong> unscored; not actual points.{html.escape(verification)} "
+        f"{html.escape(team)}</p>"
         "</section>"
     )
 
 
 def progress_card_html(
-    progress: dict[str, Any] | None, frozen_forecast: dict[str, Any] | None = None
+    progress: dict[str, Any] | None,
+    frozen_forecast: dict[str, Any] | None = None,
+    *,
+    team_read_back: bool = False,
+    gw_state: str | None = None,
 ) -> str:
     if progress is None:
         if frozen_forecast is not None:
-            return frozen_forecast_card_html(frozen_forecast)
+            return frozen_forecast_card_html(
+                frozen_forecast, team_read_back=team_read_back, gw_state=gw_state
+            )
         return (
             '<p class="progress-card">No frozen forecast file for the next gameweek '
             "has been found yet, and no saved team has been read back.</p>"
@@ -652,6 +691,491 @@ def progress_card_html(
     )
 
 
+BOARD_CSS = """
+  :root {
+    --bg: #030705;
+    --panel: #07140d;
+    --card: rgba(8, 22, 14, 0.78);
+    --line: rgba(180, 220, 180, 0.14);
+    --text: #e8f6ec;
+    --muted: #9db3a3;
+    --faint: #8aa090;
+    --mint: #7dffc3;
+    --mint-soft: #b8ffcf;
+    --lime: #dff36a;
+    --gold: #f0c14b;
+    --amber: #ffb454;
+  }
+  html { color-scheme: dark; background: var(--bg); scroll-behavior: smooth; }
+  html, body { margin: 0; padding: 0; background: var(--bg); color: var(--text); }
+  body {
+    font-family: "Segoe UI", "Helvetica Neue", ui-sans-serif, system-ui, sans-serif;
+    font-size: 15px;
+    line-height: 1.5;
+    min-height: 100vh;
+    display: flex;
+    justify-content: center;
+    overflow-x: hidden;
+  }
+  #board {
+    --chip-w: 136px;
+    --chip-h: 78px;
+    width: min(100%, 1280px);
+    box-sizing: border-box;
+    position: relative;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    background:
+      radial-gradient(1200px 500px at 40% -10%, rgba(80,160,90,0.18), transparent 55%),
+      radial-gradient(700px 400px at 100% 100%, rgba(180,70,90,0.10), transparent 50%),
+      var(--panel);
+    color: var(--text);
+  }
+  #board * { box-sizing: border-box; }
+  a { color: var(--mint-soft); }
+  .sr-only {
+    position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+    overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+  }
+  .skip {
+    position: absolute; left: 12px; top: -48px; z-index: 10; padding: 8px 12px;
+    background: var(--lime); color: #0b1a10; border-radius: 6px; font-weight: 650;
+  }
+  .skip:focus { top: 10px; }
+
+  /* ---- header ---- */
+  .topbar {
+    flex: 0 0 auto;
+    display: grid;
+    grid-template-columns: minmax(150px, auto) repeat(6, minmax(0, 1fr));
+    align-items: center;
+    gap: 14px 20px;
+    padding: 16px 24px;
+    border-bottom: 1px solid var(--line);
+    background: linear-gradient(180deg, rgba(0,0,0,0.38), transparent);
+  }
+  .brand { letter-spacing: 0.22em; font-size: 12px; text-transform: uppercase; color: #9dceaa; }
+  .brand b { display: block; color: #f3fff4; letter-spacing: 0.28em; font-size: 15px; }
+  .live-pill {
+    display: inline-flex; margin-top: 6px; padding: 3px 9px;
+    border: 1px solid rgba(125,255,195,0.4); border-radius: 999px;
+    color: var(--mint); font-size: 11px; letter-spacing: 0.08em;
+  }
+  .stat { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .stat em {
+    font-style: normal; font-size: 11px; letter-spacing: 0.14em;
+    text-transform: uppercase; color: var(--faint);
+  }
+  .stat strong {
+    font-size: 19px; font-variant-numeric: tabular-nums; color: #f4ffe8;
+    overflow-wrap: anywhere; line-height: 1.2;
+  }
+  .stat.gold strong { color: var(--gold); }
+  .stat.lime strong { color: var(--lime); font-size: 15px; }
+
+  /* ---- section nav ---- */
+  .jump {
+    display: flex; flex-wrap: wrap; gap: 6px 8px; padding: 10px 24px;
+    border-bottom: 1px solid var(--line); background: rgba(0,0,0,0.18);
+  }
+  .jump a {
+    padding: 5px 12px; border-radius: 999px; border: 1px solid transparent;
+    color: var(--muted); font-size: 13px; text-decoration: none;
+  }
+  .jump a:hover, .jump a:focus-visible {
+    color: var(--lime); border-color: rgba(223,243,106,0.5); outline: none;
+  }
+  .jump a:focus-visible { outline: 2px solid var(--lime); outline-offset: 2px; }
+
+  /* ---- sections ---- */
+  .section { padding: 28px 24px; border-bottom: 1px solid var(--line); scroll-margin-top: 8px; }
+  .section > h2, .section-head h2 {
+    margin: 0 0 4px; font-size: 22px; letter-spacing: -0.02em; color: #f3fff4; line-height: 1.2;
+  }
+  .section-head { margin-bottom: 16px; }
+  .lede { margin: 4px 0 0; max-width: 78ch; color: var(--muted); font-size: 14px; line-height: 1.55; }
+  .eyebrow {
+    color: var(--mint); font-size: 11px; letter-spacing: 0.18em; text-transform: uppercase;
+  }
+
+  /* ---- pitch ---- */
+  .stage { display: grid; grid-template-columns: minmax(0, 1fr) 370px; gap: 22px; align-items: start; }
+  .field-col { display: flex; flex-direction: column; min-width: 0; gap: 10px; }
+  .pitch {
+    position: relative; aspect-ratio: 1050 / 680; border-radius: 18px; overflow: hidden;
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,0.08), 0 20px 50px rgba(0,0,0,0.45);
+  }
+  .pitch svg.grass { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  #chips { position: absolute; inset: 0; }
+  .story {
+    position: absolute; left: 14px; top: 10px; z-index: 3; font-size: 12px;
+    letter-spacing: 0.06em; text-transform: uppercase; color: rgba(232,246,236,0.85);
+    text-shadow: 0 1px 8px rgba(0,0,0,0.8); pointer-events: none;
+  }
+  .chip {
+    position: absolute; width: var(--chip-w); height: var(--chip-h);
+    margin: calc(var(--chip-h) / -2) 0 0 calc(var(--chip-w) / -2);
+    border: 1px solid rgba(210,255,210,0.18); background: rgba(6, 16, 11, 0.86);
+    color: inherit; border-radius: 12px; padding: 7px 8px 6px 34px; text-align: left;
+    font: inherit; box-shadow: 0 8px 18px rgba(0,0,0,0.35);
+  }
+  .chip.cap { border-color: rgba(240,193,75,0.6); }
+  .chip .nm { display: block; font-size: 12px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .chip .pts { display: block; margin-top: 2px; font-size: 21px; line-height: 1.15; font-variant-numeric: tabular-nums; letter-spacing: -0.03em; color: var(--mint-soft); }
+  .chip .club { display: block; font-size: 11px; color: #9fb8a6; letter-spacing: 0.04em; }
+  .ring { position: absolute; left: 6px; top: 14px; width: 26px; height: 26px; }
+  .ring circle { fill: none; stroke-width: 3; }
+  .ring .bg { stroke: rgba(255,255,255,0.14); }
+  .ring .fg { stroke: var(--mint); transform: rotate(-90deg); transform-origin: 13px 13px; }
+  .arm {
+    position: absolute; right: 6px; top: 6px; min-width: 17px; height: 17px; border-radius: 9px;
+    background: var(--gold); color: #211600; font-size: 11px; font-weight: 800;
+    line-height: 17px; text-align: center; padding: 0 2px;
+  }
+  .arm.vice { background: rgba(240,193,75,0.4); color: #f8edc8; }
+  .dugout {
+    position: relative; height: 118px; border-radius: 14px;
+    background:
+      repeating-linear-gradient(90deg, rgba(255,255,255,0.03) 0 18px, transparent 18px 36px),
+      linear-gradient(180deg, #14110d, #0c0b09);
+    border: 1px solid rgba(240,193,75,0.22);
+  }
+  .dugout-title {
+    position: absolute; left: 12px; top: 8px; margin: 0; font-size: 11px; font-weight: 600;
+    letter-spacing: 0.2em; text-transform: uppercase; color: #d2bd88;
+  }
+  #bench-chips { position: absolute; inset: 24px 8px 8px 8px; }
+
+  /* ---- side panel ---- */
+  #panel { min-width: 0; display: flex; flex-direction: column; gap: 12px; }
+  #panel h3.tagline {
+    margin: 4px 0 0; color: #f3fff4; font-size: 26px; line-height: 1.12; letter-spacing: -0.03em;
+  }
+  .panel-intro { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.55; }
+  .progress-card {
+    margin: 0; padding: 14px 16px; border: 1px solid rgba(223,243,106,0.28);
+    border-radius: 12px; background: rgba(223,243,106,0.05); color: #b9ccbd;
+    font-size: 13.5px; line-height: 1.5;
+  }
+  .progress-card h3 {
+    margin: 0 0 8px; color: var(--lime); font-size: 12px; letter-spacing: 0.14em; text-transform: uppercase;
+  }
+  .progress-card p { margin: 6px 0; }
+  .progress-card strong { color: var(--text); }
+  .progress-card b { color: var(--gold); }
+  .progress-card code, .card code, .lede code, .note code {
+    font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 0.92em;
+    padding: 1px 5px; border-radius: 4px; background: rgba(255,255,255,0.07); color: #e6f4ea;
+  }
+  .actions { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 0; }
+  .action {
+    display: flex; min-height: 42px; align-items: center; justify-content: center;
+    padding: 8px 8px; border: 1px solid rgba(125,255,195,0.28); border-radius: 10px;
+    background: rgba(125,255,195,0.07); color: var(--mint-soft); font-size: 13px;
+    font-weight: 650; text-align: center; text-decoration: none;
+  }
+  .action:hover, .action:focus-visible {
+    border-color: rgba(223,243,106,0.75); color: var(--lime); outline: 2px solid var(--lime); outline-offset: 2px;
+  }
+  .legend { display: grid; gap: 6px; margin: 4px 0 0; padding: 0; list-style: none; color: var(--faint); font-size: 13px; }
+  .legend li::before {
+    content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 8px;
+    border: 1px solid var(--mint); border-radius: 50%;
+  }
+
+  /* ---- tables ---- */
+  .table-scroll {
+    width: 100%; overflow-x: auto; overscroll-behavior-inline: contain; scrollbar-color: #466552 transparent;
+    border: 1px solid var(--line); border-radius: 12px; background: rgba(0,0,0,0.18);
+  }
+  .table-scroll:focus-visible { outline: 2px solid var(--mint); outline-offset: 3px; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+  th, td { padding: 9px 14px; text-align: right; border-top: 1px solid rgba(180,220,180,0.09); white-space: nowrap; }
+  th:first-child, td:first-child { text-align: left; }
+  thead th {
+    border-top: 0; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase;
+    color: var(--faint); background: rgba(255,255,255,0.03); font-weight: 600;
+  }
+  tbody th { font-weight: 600; color: #f1fbf3; }
+  tbody tr:nth-child(even) { background: rgba(255,255,255,0.025); }
+  tbody tr:hover { background: rgba(125,255,195,0.06); }
+  .not-set { color: var(--amber); font-weight: 600; }
+  #performance .table-scroll, #scoreboard .table-scroll { max-width: 980px; }
+  .note { font-size: 13px; line-height: 1.5; color: var(--faint); margin: 12px 0 0; max-width: 86ch; }
+
+  /* ---- method cards ---- */
+  .cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 18px; align-items: start; }
+  .card {
+    padding: 18px 20px; border: 1px solid var(--line); border-radius: 14px; background: var(--card);
+    font-size: 14px; line-height: 1.55; color: #c3d4c7;
+  }
+  .card.wide { grid-column: 1 / -1; }
+  .card.wide .split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 400px); gap: 8px 28px; align-items: start; }
+  .card.wide > p { max-width: 96ch; }
+  .card h3 { margin: 0 0 8px; font-size: 17px; color: #f3fff4; letter-spacing: -0.01em; }
+  .card p { margin: 8px 0; }
+  .card .tag {
+    display: inline-block; margin-bottom: 8px; padding: 2px 9px; border-radius: 999px;
+    font-size: 11px; letter-spacing: 0.1em; text-transform: uppercase; font-weight: 650;
+    border: 1px solid rgba(125,255,195,0.4); color: var(--mint);
+  }
+  .card .tag.warn { border-color: rgba(255,180,84,0.55); color: var(--amber); }
+  .card .tag.info { border-color: rgba(157,206,170,0.5); color: #9dceaa; }
+  .card table { font-size: 13px; margin-top: 4px; }
+  .card th, .card td { padding: 7px 10px; }
+  .card .table-scroll { margin: 10px 0; }
+  .card a { color: var(--lime); }
+  .open-items { margin: 18px 0 0; padding: 14px 18px; border-left: 3px solid var(--gold); background: rgba(240,193,75,0.07); border-radius: 0 10px 10px 0; color: #ddd3b6; font-size: 14px; }
+  .open-items strong { color: #f5e6b0; }
+  .open-items ul { margin: 6px 0 0; padding-left: 20px; }
+
+  /* ---- chart ---- */
+  figure.chart { margin: 0 0 18px; max-width: 980px; padding: 16px 18px 10px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); }
+  figure.chart figcaption { color: var(--muted); font-size: 13px; margin-top: 8px; }
+  figure.chart svg { display: block; width: 100%; height: auto; }
+  .chart-legend { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 0 0 8px; padding: 0; list-style: none; font-size: 13px; color: #c3d4c7; }
+  .chart-legend li::before { content: ""; display: inline-block; width: 18px; height: 3px; margin-right: 8px; vertical-align: middle; border-radius: 2px; background: var(--c); }
+
+  /* ---- clubs ---- */
+  .club-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)); gap: 8px; margin-top: 14px; }
+  .club-link {
+    display: flex; min-height: 40px; align-items: center; justify-content: center; padding: 8px;
+    border: 1px solid rgba(125,255,195,0.2); border-radius: 10px; color: var(--mint-soft);
+    background: rgba(125,255,195,0.05); font-size: 13px; letter-spacing: 0.05em; text-decoration: none;
+  }
+  .club-link:hover, .club-link:focus-visible { color: var(--lime); border-color: rgba(223,243,106,0.75); outline: 2px solid var(--lime); outline-offset: 2px; }
+
+  footer { display: flex; flex-wrap: wrap; gap: 10px 26px; padding: 18px 24px 22px; font-size: 14px; }
+  footer a { color: #9dceaa; text-decoration: none; }
+  footer a:hover, footer a:focus-visible { color: var(--lime); text-decoration: underline; }
+  footer a:focus-visible { outline: 2px solid var(--lime); outline-offset: 3px; }
+  footer .generated { margin-left: auto; color: var(--faint); }
+
+  @media (max-width: 1100px) {
+    .topbar { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .brand { grid-column: 1 / -1; }
+    .cards { grid-template-columns: minmax(0, 1fr); }
+    .card.wide .split { grid-template-columns: minmax(0, 1fr); }
+  }
+  @media (max-width: 900px) {
+    .stage { grid-template-columns: minmax(0, 1fr); }
+    #panel h3.tagline { font-size: 24px; }
+  }
+  @media (max-width: 600px) {
+    #board { --chip-w: clamp(48px, 15.5vw, 58px); --chip-h: 56px; min-height: 100vh; }
+    .topbar { padding: 14px 16px 16px; gap: 12px 10px; }
+    .stat strong { font-size: 16px; }
+    .stat em { font-size: 10px; letter-spacing: 0.08em; }
+    .jump { padding: 8px 12px; }
+    .section { padding: 22px 16px; }
+    .section > h2, .section-head h2 { font-size: 20px; }
+    .pitch { aspect-ratio: 0.78; border-radius: 13px; }
+    .story { top: 8px; left: 10px; max-width: calc(100% - 20px); font-size: 10px; letter-spacing: 0.03em; }
+    .chip { padding: 6px 3px 4px 21px; border-radius: 8px; }
+    .chip .nm { font-size: 10px; }
+    .chip .pts { margin-top: 2px; font-size: 16px; }
+    .chip .club { display: none; }
+    .ring { left: 3px; top: 18px; width: 18px; height: 18px; }
+    .arm { right: 2px; top: 2px; transform: scale(0.82); transform-origin: top right; }
+    .dugout { height: 102px; }
+    #bench-chips { inset: 24px 2px 4px; }
+    .club-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    th, td { padding: 8px 10px; }
+    footer { gap: 10px 16px; padding: 16px; }
+    footer a { flex: 1 1 145px; }
+    footer .generated { flex: 1 0 100%; margin-left: 0; }
+  }
+  @media (max-width: 360px) {
+    .topbar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .actions { grid-template-columns: 1fr; }
+  }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+"""
+
+
+SELECTION_DOC_URL = f"{GITHUB_URL}/blob/main/docs/SELECTION_PROTOCOL.md"
+DEFCON_DOC_URL = f"{GITHUB_URL}/blob/main/docs/DEFCON_PROVENANCE.md"
+README_REPRODUCE_URL = f"{GITHUB_URL}/blob/main/README.md#reproduce"
+
+# Static evidence notes. These restate docs/SELECTION_PROTOCOL.md,
+# docs/DEFCON_PROVENANCE.md and the README "Reproduce" note as of 2026-12-01.
+# They contain no live data and must be edited by hand, with the docs, when the
+# underlying evidence changes.
+METHOD_HTML = """\
+  <section class="section" id="method" aria-labelledby="method-heading">
+    <div class="section-head">
+      <h2 id="method-heading">How the scores are kept honest</h2>
+      <p class="lede">Which evidence is clean, which is not, and what is still open. Notes as of 2026-12-01; no published score, table or rank on this page was changed by them.</p>
+    </div>
+    <div class="cards">
+      <article class="card wide" aria-labelledby="lock-heading">
+        <span class="tag">locked 2026-12-01</span>
+        <h3 id="lock-heading">Scoring-method lock</h3>
+        <div class="split">
+          <div>
+            <p>The choice between the decomposed and the raw points model is now made using only seasons <strong>2021-22 to 2024-25</strong>, tested forward on 2022-23, 2023-24 and 2024-25. The rule was fixed first: choose decomposed only if its pooled error is lower and it wins at least 2 of the 3 years.</p>
+            <p>Decomposed won all three. Mean absolute error (MAE), lower is better:</p>
+          </div>
+          <div>
+            <div class="table-scroll" role="region" aria-label="Scoring-method lock results" tabindex="0">
+              <table>
+                <caption class="sr-only">MAE of the decomposed and raw points models in each walk-forward year, and pooled</caption>
+                <thead><tr><th scope="col">Test year</th><th scope="col">Decomposed</th><th scope="col">Raw</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row">2022-23</th><td>0.9437</td><td>1.0569</td></tr>
+                  <tr><th scope="row">2023-24</th><td>0.8560</td><td>0.9768</td></tr>
+                  <tr><th scope="row">2024-25</th><td>0.9530</td><td>1.0679</td></tr>
+                  <tr><th scope="row">Pooled</th><td><strong>0.9157</strong></td><td>1.0321</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+        <p>2025-26 was then scored once with the locked choice, from the saved predictions and with no retraining. It still scores <strong>0.8764</strong> (raw: 0.9734). That is <strong>not an untouched holdout</strong>: the 2025-26 result was already known when the rule was written. The untouched holdout is live 2026-27, scored after FPL data-checks each gameweek.</p>
+        <p>The lock script, lock file and one-time score receipt live on a local draft and are not in the public repository yet. The protocol is written up in <a href="{selection_doc_url}" target="_blank" rel="noopener noreferrer">docs/SELECTION_PROTOCOL.md</a>.</p>
+      </article>
+      <article class="card" aria-labelledby="defcon-heading">
+        <span class="tag warn">not a clean holdout</span>
+        <h3 id="defcon-heading">DefCon head</h3>
+        <p>DefCon is FPL's Defensive Contribution scoring, which started in 2025-26. The model's DefCon part trains on 2025-26 up to gameweek 28, so only gameweeks after 28 of that season are a time-split holdout, and the live model file is refit on every labelled 2025-26 gameweek. The code records this as <code>DEFCON_CLEAN_HOLDOUT = False</code>.</p>
+        <p>It cannot be retrained on earlier seasons only: DefCon labels do not exist before 2025-26 (zero positive examples in 2021-22 to 2024-25), so there would be nothing to learn from. The current DefCon model files were kept unchanged.</p>
+        <p>Live 2026-27 gameweeks are the first untouched DefCon data. Details: <a href="{defcon_doc_url}" target="_blank" rel="noopener noreferrer">docs/DEFCON_PROVENANCE.md</a>.</p>
+      </article>
+      <article class="card" aria-labelledby="tests-heading">
+        <span class="tag info">local run, 2026-12-01</span>
+        <h3 id="tests-heading">Test suite</h3>
+        <p>The full test suite, run locally on a draft copy of the code, reported <strong>156 passed and 32 failed</strong>. All 32 failures were <code>RuntimeError: CBC executable not found</code>: the team optimizer needs the CBC solver, and it was not installed on that machine. The failing tests are the solver tests; none touch the board text or the documentation.</p>
+        <p>This is a local result. It is not a result from this Space or from a GitHub Actions run. Install notes: <a href="{reproduce_url}" target="_blank" rel="noopener noreferrer">README, Reproduce</a>.</p>
+      </article>
+    </div>
+    <div class="open-items">
+      <strong>Still open.</strong> Two other steps still use 2025-26 and were not changed:
+      <ul>
+        <li>the p10/p90 range adjustment (its current shift is 0.0);</li>
+        <li>the choice of the DefCon calibrator.</li>
+      </ul>
+    </div>
+  </section>
+"""
+
+
+def _et_label(when: dt.datetime | None) -> str:
+    """Eastern-time clock label such as ``1:30 PM ET`` (empty if unavailable)."""
+    if when is None:
+        return ""
+    try:
+        from zoneinfo import ZoneInfo
+
+        local = when.astimezone(ZoneInfo("America/New_York"))
+    except Exception:  # missing tz database: fall back to UTC-only text
+        return ""
+    return f"{local.hour % 12 or 12}:{local:%M} {'AM' if local.hour < 12 else 'PM'} ET"
+
+
+def mae_chart_html(mae_rows: dict[int, dict]) -> str:
+    """Line chart of the two MAE columns, drawn from the same rows as the table."""
+    import math
+
+    def val(row: dict, key: str) -> float | None:
+        v = row.get(key)
+        return float(v) if isinstance(v, (int, float)) and not math.isnan(v) else None
+
+    gws = sorted(mae_rows)
+    series = [
+        ("mae_model", "model (e_points_final)", "#7dffc3"),
+        ("mae_ep_next", "FPL ep_next", "#f0c14b"),
+    ]
+    points = {
+        key: [(gw, val(mae_rows[gw], key)) for gw in gws if val(mae_rows[gw], key) is not None]
+        for key, _, _ in series
+    }
+    values = [v for pts in points.values() for _, v in pts]
+    if len(gws) < 2 or not values:
+        return ""
+    lo = math.floor(min(values) * 10) / 10 - 0.1
+    hi = math.ceil(max(values) * 10) / 10 + 0.1
+    left, right, top, bottom, width, height = 54, 18, 14, 40, 1000, 300
+    span_x = max(gws[-1] - gws[0], 1)
+
+    def sx(gw: float) -> float:
+        return left + (width - left - right) * (gw - gws[0]) / span_x
+
+    def sy(v: float) -> float:
+        return top + (height - top - bottom) * (hi - v) / (hi - lo)
+
+    grid = []
+    tick = math.ceil(lo * 5) / 5
+    while tick <= hi + 1e-9:
+        y = sy(tick)
+        grid.append(
+            f'<line x1="{left}" y1="{y:.1f}" x2="{width - right}" y2="{y:.1f}" '
+            'stroke="rgba(180,220,180,0.14)" stroke-width="1"/>'
+            f'<text x="{left - 8}" y="{y + 4:.1f}" text-anchor="end" fill="#9db3a3" '
+            f'font-size="12">{tick:.1f}</text>'
+        )
+        tick = round(tick + 0.2, 10)
+    for gw in gws:
+        grid.append(
+            f'<text x="{sx(gw):.1f}" y="{height - 18}" text-anchor="middle" fill="#9db3a3" '
+            f'font-size="12">{gw}</text>'
+        )
+    grid.append(
+        f'<text x="{(left + width - right) / 2:.1f}" y="{height - 2}" text-anchor="middle" '
+        'fill="#9db3a3" font-size="12">gameweek</text>'
+    )
+    lines = []
+    for key, _, colour in series:
+        pts = points[key]
+        if not pts:
+            continue
+        path = " ".join(f"{sx(gw):.1f},{sy(v):.1f}" for gw, v in pts)
+        dots = "".join(f'<circle cx="{sx(gw):.1f}" cy="{sy(v):.1f}" r="3.2" fill="{colour}"/>' for gw, v in pts)
+        lines.append(
+            f'<polyline points="{path}" fill="none" stroke="{colour}" stroke-width="2.5" '
+            f'stroke-linejoin="round" stroke-linecap="round"/>{dots}'
+        )
+    label = (
+        f"Line chart of mean absolute error by verified gameweek, GW{gws[0]} to GW{gws[-1]}, "
+        "for the model and for FPL's ep_next. The same values are in the table below."
+    )
+    legend = "".join(
+        f'<li style="--c:{colour}">{html.escape(name)}</li>' for _, name, colour in series
+    )
+    return (
+        '<figure class="chart">'
+        f'<ul class="chart-legend" aria-label="Chart legend">{legend}</ul>'
+        f'<svg viewBox="0 0 {width} {height}" role="img" aria-label="{html.escape(label, quote=True)}">'
+        + "".join(grid)
+        + "".join(lines)
+        + "</svg>"
+        "<figcaption>MAE of all common players per verified gameweek (the n_common columns); "
+        "lower is better. Values are exactly those in the table.</figcaption>"
+        "</figure>"
+    )
+
+
+BOARD_JS = """
+(function () {
+  var deadline = __DEADLINE__;
+  var el = document.getElementById("countdown");
+  if (!deadline) { el.textContent = "—"; return; }
+  var t = new Date(deadline).getTime();
+  function pad(n) { return (n < 10 ? "0" : "") + n; }
+  function tick() {
+    var ms = t - Date.now();
+    if (ms <= 0) { el.textContent = "deadline passed"; return; }
+    var s = Math.floor(ms / 1000);
+    var d = Math.floor(s / 86400);
+    var h = Math.floor((s % 86400) / 3600);
+    var m = Math.floor((s % 3600) / 60);
+    el.textContent = (d > 0 ? d + "d " : "") + pad(h) + "h " + pad(m) + "m " + pad(s % 60) + "s";
+    setTimeout(tick, 1000);
+  }
+  tick();
+})();
+"""
+
 PAGE = """<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -660,480 +1184,11 @@ PAGE = """<!DOCTYPE html>
 <meta name="description" content="fplbench freezes Fantasy Premier League forecasts before the deadline, runs the team, and scores the model in public.">
 <meta name="theme-color" content="#07140d">
 <title>fplbench board</title>
-<style>
-  html {{ color-scheme: dark; background: #030705; }}
-  html, body {{ margin: 0; padding: 0; background: #030705; color: #e8f6ec; }}
-  body {{
-    font-family: "Segoe UI", "Helvetica Neue", ui-sans-serif, system-ui, sans-serif;
-    min-height: 100vh;
-    display: flex;
-    justify-content: center;
-    overflow-x: hidden;
-  }}
-  #board {{
-    --chip-w: 112px;
-    --chip-h: 78px;
-    width: min(100%, 1280px);
-    min-height: 800px;
-    box-sizing: border-box;
-    position: relative;
-    overflow: hidden;
-    display: flex;
-    flex-direction: column;
-    background:
-      radial-gradient(1200px 500px at 40% -10%, rgba(80,160,90,0.18), transparent 55%),
-      radial-gradient(700px 400px at 100% 100%, rgba(180,70,90,0.12), transparent 50%),
-      #07140d;
-    color: #e8f6ec;
-  }}
-  #board * {{ box-sizing: border-box; }}
-  .sr-only {{
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    padding: 0;
-    margin: -1px;
-    overflow: hidden;
-    clip: rect(0, 0, 0, 0);
-    white-space: nowrap;
-    border: 0;
-  }}
-  .topbar {{
-    min-height: 72px;
-    flex: 0 0 auto;
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 18px;
-    padding: 12px 20px;
-    border-bottom: 1px solid rgba(180, 220, 180, 0.12);
-    background: linear-gradient(180deg, rgba(0,0,0,0.35), transparent);
-  }}
-  .brand {{
-    letter-spacing: 0.22em;
-    font-size: 11px;
-    text-transform: uppercase;
-    color: #9dceaa;
-    min-width: 132px;
-  }}
-  .brand b {{ display: block; color: #f3fff4; letter-spacing: 0.28em; font-size: 13px; }}
-  .live-pill {{
-    display: inline-flex;
-    margin-top: 5px;
-    padding: 3px 6px;
-    border: 1px solid rgba(125,255,195,0.3);
-    border-radius: 999px;
-    color: #7dffc3;
-    font-size: 8px;
-    letter-spacing: 0.12em;
-  }}
-  .stat {{
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    min-width: 92px;
-  }}
-  .stat em {{
-    font-style: normal;
-    font-size: 10px;
-    letter-spacing: 0.16em;
-    text-transform: uppercase;
-    color: #7f9a86;
-  }}
-  .stat strong {{ font-size: 16px; font-variant-numeric: tabular-nums; color: #f4ffe8; }}
-  .stat.gold strong {{ color: #f0c14b; }}
-  .stat.lime strong {{ color: #dff36a; }}
-  .stage {{
-    flex: 1;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 338px;
-    min-height: 0;
-  }}
-  .field-col {{
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    min-width: 0;
-    padding: 10px 12px 12px 16px;
-    gap: 8px;
-  }}
-  .pitch {{
-    position: relative;
-    flex: 1;
-    min-height: 0;
-    aspect-ratio: 1050 / 680;
-    border-radius: 18px;
-    overflow: hidden;
-    box-shadow:
-      inset 0 0 0 1px rgba(255,255,255,0.08),
-      0 20px 50px rgba(0,0,0,0.45);
-  }}
-  .pitch svg.grass {{ position: absolute; inset: 0; width: 100%; height: 100%; display: block; }}
-  #chips {{ position: absolute; inset: 0; }}
-  .story {{
-    position: absolute;
-    left: 14px;
-    top: 10px;
-    z-index: 3;
-    font-size: 11px;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    color: rgba(232,246,236,0.78);
-    text-shadow: 0 1px 8px rgba(0,0,0,0.7);
-    pointer-events: none;
-  }}
-  .chip {{
-    position: absolute;
-    width: var(--chip-w);
-    height: var(--chip-h);
-    margin: calc(var(--chip-h) / -2) 0 0 calc(var(--chip-w) / -2);
-    border: 1px solid rgba(210,255,210,0.16);
-    background: rgba(6, 16, 11, 0.82);
-    color: inherit;
-    border-radius: 12px;
-    padding: 7px 8px 6px 34px;
-    text-align: left;
-    font: inherit;
-    box-shadow: 0 8px 18px rgba(0,0,0,0.35);
-  }}
-  .chip.cap {{ border-color: rgba(240,193,75,0.55); }}
-  .chip .nm {{
-    display: block;
-    font-size: 12px;
-    font-weight: 650;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }}
-  .chip .pts {{
-    display: block;
-    margin-top: 2px;
-    font-size: 20px;
-    font-variant-numeric: tabular-nums;
-    letter-spacing: -0.03em;
-    color: #b8ffcf;
-  }}
-  .chip .club {{
-    display: block;
-    font-size: 10px;
-    color: #8ea894;
-    letter-spacing: 0.04em;
-  }}
-  .ring {{
-    position: absolute;
-    left: 6px;
-    top: 14px;
-    width: 26px;
-    height: 26px;
-  }}
-  .ring circle {{ fill: none; stroke-width: 3; }}
-  .ring .bg {{ stroke: rgba(255,255,255,0.12); }}
-  .ring .fg {{
-    stroke: #7dffc3;
-    transform: rotate(-90deg);
-    transform-origin: 13px 13px;
-  }}
-  .arm {{
-    position: absolute;
-    right: 6px;
-    top: 6px;
-    min-width: 16px;
-    height: 16px;
-    border-radius: 8px;
-    background: #f0c14b;
-    color: #211600;
-    font-size: 10px;
-    font-weight: 800;
-    line-height: 16px;
-    text-align: center;
-    padding: 0 2px;
-  }}
-  .arm.vice {{ background: rgba(240,193,75,0.35); color: #f3e7bd; }}
-  .dugout {{
-    position: relative;
-    height: 118px;
-    flex: 0 0 118px;
-    border-radius: 14px;
-    background:
-      repeating-linear-gradient(90deg, rgba(255,255,255,0.03) 0 18px, transparent 18px 36px),
-      linear-gradient(180deg, #14110d, #0c0b09);
-    border: 1px solid rgba(240,193,75,0.18);
-  }}
-  .dugout-title {{
-    position: absolute;
-    left: 12px;
-    top: 8px;
-    margin: 0;
-    font-size: 10px;
-    font-weight: 600;
-    letter-spacing: 0.2em;
-    text-transform: uppercase;
-    color: #c8b27a;
-  }}
-  #bench-chips {{ position: absolute; inset: 22px 8px 8px 8px; }}
-  #panel {{
-    min-width: 0;
-    padding: 16px 18px 18px;
-    background: linear-gradient(180deg, rgba(8,14,12,0.96), rgba(6,10,9,0.98));
-    border-left: 1px solid rgba(180,220,180,0.12);
-    display: flex;
-    flex-direction: column;
-    min-height: 0;
-    gap: 6px;
-  }}
-  .kicker {{
-    font-size: 10px;
-    font-weight: 600;
-    letter-spacing: 0.22em;
-    text-transform: uppercase;
-    color: #86a38c;
-    margin: 10px 0 0;
-  }}
-  .kicker:first-child {{ margin-top: 0; }}
-  .eyebrow {{
-    color: #7dffc3;
-    font-size: 9px;
-    letter-spacing: 0.2em;
-    text-transform: uppercase;
-  }}
-  #panel h2 {{
-    max-width: 13ch;
-    margin: 5px 0 4px;
-    color: #f3fff4;
-    font-size: clamp(22px, 2.2vw, 31px);
-    line-height: 1.03;
-    letter-spacing: -0.035em;
-  }}
-  .panel-intro {{
-    margin: 6px 0 10px;
-    color: #9db3a3;
-    font-size: 12px;
-    line-height: 1.5;
-  }}
-  .progress-card {{
-    margin: 2px 0 8px;
-    padding: 10px 11px;
-    border: 1px solid rgba(223,243,106,0.2);
-    border-radius: 9px;
-    background: rgba(223,243,106,0.045);
-    color: #a9bdad;
-    font-size: 10px;
-    line-height: 1.4;
-  }}
-  .progress-card h3 {{
-    margin: 0 0 6px;
-    color: #dff36a;
-    font-size: 10px;
-    letter-spacing: 0.14em;
-    text-transform: uppercase;
-  }}
-  .progress-card p {{ margin: 3px 0; }}
-  .progress-card strong {{ color: #e8f6ec; }}
-  .progress-card b {{ color: #f0c14b; }}
-  .actions {{
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 7px;
-    margin: 4px 0 10px;
-  }}
-  .action {{
-    display: flex;
-    min-height: 36px;
-    align-items: center;
-    justify-content: center;
-    padding: 8px 10px;
-    border: 1px solid rgba(125,255,195,0.24);
-    border-radius: 8px;
-    background: rgba(125,255,195,0.06);
-    color: #b8ffcf;
-    font-size: 11px;
-    font-weight: 650;
-    text-align: center;
-    text-decoration: none;
-  }}
-  .action:hover, .action:focus-visible {{
-    border-color: rgba(223,243,106,0.75);
-    color: #dff36a;
-    outline: 2px solid #dff36a;
-    outline-offset: 2px;
-  }}
-  .legend {{
-    display: grid;
-    gap: 5px;
-    margin: 8px 0 2px;
-    color: #8fa395;
-    font-size: 10px;
-    line-height: 1.35;
-  }}
-  .legend span::before {{
-    content: "";
-    display: inline-block;
-    width: 7px;
-    height: 7px;
-    margin-right: 7px;
-    border: 1px solid #7dffc3;
-    border-radius: 50%;
-  }}
-  table {{
-    width: 100%;
-    border-collapse: collapse;
-    font-size: 12px;
-    font-variant-numeric: tabular-nums;
-  }}
-  th, td {{
-    padding: 7px 8px;
-    text-align: right;
-    border-top: 1px solid rgba(180,220,180,0.1);
-    white-space: nowrap;
-  }}
-  th:first-child, td:first-child {{ text-align: left; }}
-  th {{
-    font-size: 10px;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    color: #7f9a86;
-    border-top: 0;
-  }}
-  .table-scroll {{
-    width: 100%;
-    overflow-x: auto;
-    overscroll-behavior-inline: contain;
-    scrollbar-color: #466552 transparent;
-  }}
-  .table-scroll:focus-visible {{
-    outline: 1px solid #7dffc3;
-    outline-offset: 3px;
-  }}
-  .tables {{
-    padding: 4px 18px 14px;
-    border-top: 1px solid rgba(180,220,180,0.12);
-    background: linear-gradient(180deg, rgba(0,0,0,0.25), transparent);
-  }}
-  .clubs {{
-    padding: 8px 18px 18px;
-    border-top: 1px solid rgba(180,220,180,0.12);
-  }}
-  .club-grid {{
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(84px, 1fr));
-    gap: 7px;
-    margin-top: 10px;
-  }}
-  .club-link {{
-    display: flex;
-    min-height: 34px;
-    align-items: center;
-    justify-content: center;
-    padding: 7px;
-    border: 1px solid rgba(125,255,195,0.18);
-    border-radius: 8px;
-    color: #b8ffcf;
-    background: rgba(125,255,195,0.04);
-    font-size: 10px;
-    letter-spacing: 0.05em;
-    text-decoration: none;
-  }}
-  .club-link:hover, .club-link:focus-visible {{
-    color: #dff36a;
-    border-color: rgba(223,243,106,0.75);
-    outline: 2px solid #dff36a;
-    outline-offset: 2px;
-  }}
-  .not-set {{ color: #ffb454; font-weight: 600; }}
-  .note {{
-    font-size: 11px;
-    line-height: 1.45;
-    color: #7f9486;
-    margin: 12px 0 0;
-  }}
-  footer {{
-    display: flex;
-    flex-wrap: wrap;
-    gap: 22px;
-    padding: 12px 20px 16px;
-    border-top: 1px solid rgba(180,220,180,0.12);
-    font-size: 12px;
-  }}
-  footer a {{ color: #9dceaa; text-decoration: none; }}
-  footer a:hover, footer a:focus-visible {{ color: #dff36a; }}
-  footer a:focus-visible {{ outline: 2px solid #dff36a; outline-offset: 3px; }}
-  footer .generated {{ margin-left: auto; color: #7f9486; }}
-  @media (max-width: 900px) {{
-    .stage {{ grid-template-columns: minmax(0, 1fr); }}
-    .pitch {{ aspect-ratio: 1.32; }}
-    #panel {{
-      border-top: 1px solid rgba(180,220,180,0.12);
-      border-left: 0;
-    }}
-    #panel h2 {{ max-width: none; }}
-  }}
-  @media (max-width: 600px) {{
-    #board {{
-      --chip-w: clamp(48px, 15.5vw, 58px);
-      --chip-h: 56px;
-      min-height: 100vh;
-    }}
-    .topbar {{
-      display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 11px 9px;
-      padding: 14px 16px 16px;
-    }}
-    .brand {{ grid-column: 1 / -1; min-width: 0; }}
-    .stat {{ min-width: 0; }}
-    .stat em {{ font-size: 8px; letter-spacing: 0.1em; }}
-    .stat strong {{ font-size: 14px; overflow-wrap: anywhere; }}
-    .field-col {{ padding: 10px 12px 12px; gap: 9px; }}
-    .pitch {{
-      aspect-ratio: 0.78;
-      border-radius: 13px;
-    }}
-    .story {{
-      top: 8px;
-      left: 10px;
-      max-width: calc(100% - 20px);
-      font-size: 9px;
-      letter-spacing: 0.04em;
-    }}
-    .chip {{
-      padding: 6px 3px 4px 21px;
-      border-radius: 8px;
-    }}
-    .chip .nm {{ font-size: 9px; }}
-    .chip .pts {{ margin-top: 2px; font-size: 16px; }}
-    .chip .club {{ display: none; }}
-    .ring {{ left: 3px; top: 18px; width: 18px; height: 18px; }}
-    .arm {{ right: 2px; top: 2px; transform: scale(0.82); transform-origin: top right; }}
-    .dugout {{ height: 102px; flex-basis: 102px; }}
-    #bench-chips {{ inset: 22px 2px 4px; }}
-    #panel {{ padding: 18px 16px 20px; }}
-    .actions {{ margin-bottom: 14px; }}
-    .tables {{ padding: 7px 16px 16px; }}
-    .clubs {{ padding: 8px 16px 18px; }}
-    .club-grid {{ grid-template-columns: repeat(4, minmax(0, 1fr)); }}
-    footer {{ gap: 10px 16px; padding: 14px 16px 18px; }}
-    footer a {{ flex: 1 1 145px; }}
-    footer .generated {{ flex: 1 0 100%; margin-left: 0; }}
-  }}
-  @media (max-width: 360px) {{
-    .topbar {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }}
-    .actions {{ grid-template-columns: 1fr; }}
-  }}
-  .scan {{
-    pointer-events: none;
-    position: absolute;
-    inset: 0;
-    background: repeating-linear-gradient(
-      to bottom,
-      rgba(255,255,255,0.015) 0 1px,
-      transparent 1px 3px
-    );
-    z-index: 5;
-  }}
-</style>
+<style>{board_css}</style>
 </head>
 <body>
 <main id="board">
+  <a class="skip" href="#now">Skip to the team</a>
   <h1 class="sr-only">fplbench live Fantasy Premier League benchmark</h1>
   <header class="topbar">
     <div class="brand">fplbench<b>board</b><span class="live-pill">GW{shown_gw} {score_status}</span></div>
@@ -1144,75 +1199,99 @@ PAGE = """<!DOCTYPE html>
     <div class="stat"><em>Total pts</em><strong>{total_pts}</strong></div>
     <div class="stat"><em>Overall rank</em><strong>{rank}</strong></div>
   </header>
-  <div class="stage">
-    <div class="field-col">
-      <h2 id="pitch-heading" class="sr-only">Current official team formation</h2>
-      <div class="pitch" aria-labelledby="pitch-heading">
-        <svg class="grass" viewBox="0 0 1050 680" preserveAspectRatio="none" aria-hidden="true">
-          <defs>
-            <linearGradient id="night" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0" stop-color="#1a4a28"/>
-              <stop offset="1" stop-color="#0c2416"/>
-            </linearGradient>
-          </defs>
-          <rect width="1050" height="680" fill="url(#night)"/>
-          <g>
-            <rect y="0" width="1050" height="68" fill="#143820"/>
-            <rect y="136" width="1050" height="68" fill="#143820"/>
-            <rect y="272" width="1050" height="68" fill="#143820"/>
-            <rect y="408" width="1050" height="68" fill="#143820"/>
-            <rect y="544" width="1050" height="68" fill="#143820"/>
-          </g>
-          <g fill="none" stroke="rgba(236,246,232,0.55)" stroke-width="3">
-            <rect x="60" y="40" width="930" height="600" rx="4"/>
-            <line x1="60" y1="340" x2="990" y2="340"/>
-            <circle cx="525" cy="340" r="92"/>
-            <circle cx="525" cy="340" r="4" fill="rgba(236,246,232,0.8)" stroke="none"/>
-            <rect x="270" y="40" width="510" height="165"/>
-            <rect x="365" y="40" width="320" height="72"/>
-            <rect x="270" y="475" width="510" height="165"/>
-            <rect x="365" y="568" width="320" height="72"/>
-            <path d="M 434 205 A 92 92 0 0 0 616 205"/>
-            <path d="M 434 475 A 92 92 0 0 1 616 475"/>
-            <rect x="478" y="28" width="94" height="12"/>
-            <rect x="478" y="640" width="94" height="12"/>
-          </g>
-        </svg>
-        <div class="story">{formation} · {team_name} · GW{shown_gw} picks</div>
-        <div id="chips">{xi_chips}</div>
-      </div>
-      <div class="dugout">
-        <h3 class="dugout-title">Bench</h3>
-        <div id="bench-chips">{bench_chips}</div>
-      </div>
+  <nav class="jump" aria-label="Page sections">
+    <a href="#now">This gameweek</a>
+    <a href="#performance">Team performance</a>
+    <a href="#method">How scores are kept honest</a>
+    <a href="#scoreboard">Model scoreboard</a>
+    <a href="#clubs">Club previews</a>
+  </nav>
+  <section class="section" id="now" aria-labelledby="now-heading">
+    <div class="section-head">
+      <h2 id="now-heading">GW{shown_gw}: the team and its frozen forecast</h2>
     </div>
-    <aside id="panel" aria-labelledby="panel-heading">
-      <div class="eyebrow">open model · public record</div>
-      <h2 id="panel-heading">Frozen before deadline. Scored after verification.</h2>
-      <p class="panel-intro">The same forecast ranks the public squad and becomes the weekly benchmark artifact. {state_note}</p>
-      {progress_card}
-      <nav class="actions" aria-label="Project links">
-        <a class="action" href="{dataset_url}" target="_blank" rel="noopener noreferrer">Explore data</a>
-        <a class="action" href="{github_url}" target="_blank" rel="noopener noreferrer">Inspect code</a>
-        <a class="action" href="{results_url}" target="_blank" rel="noopener noreferrer">Read results</a>
-      </nav>
-      <div class="kicker">team performance</div>
-      {team_table}
-      <div class="legend" aria-label="Pitch legend">
-        <span>Rings show minutes recorded this gameweek.</span>
-        <span>C, TC, and V mark captain roles.</span>
-        <span>Live and review values remain provisional.</span>
+    <div class="stage">
+      <div class="field-col">
+        <h3 id="pitch-heading" class="sr-only">Current official team formation</h3>
+        <div class="pitch" aria-labelledby="pitch-heading">
+          <svg class="grass" viewBox="0 0 1050 680" preserveAspectRatio="none" aria-hidden="true">
+            <defs>
+              <linearGradient id="night" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stop-color="#1a4a28"/>
+                <stop offset="1" stop-color="#0c2416"/>
+              </linearGradient>
+            </defs>
+            <rect width="1050" height="680" fill="url(#night)"/>
+            <g>
+              <rect y="0" width="1050" height="68" fill="#143820"/>
+              <rect y="136" width="1050" height="68" fill="#143820"/>
+              <rect y="272" width="1050" height="68" fill="#143820"/>
+              <rect y="408" width="1050" height="68" fill="#143820"/>
+              <rect y="544" width="1050" height="68" fill="#143820"/>
+            </g>
+            <g fill="none" stroke="rgba(236,246,232,0.55)" stroke-width="3">
+              <rect x="60" y="40" width="930" height="600" rx="4"/>
+              <line x1="60" y1="340" x2="990" y2="340"/>
+              <circle cx="525" cy="340" r="92"/>
+              <circle cx="525" cy="340" r="4" fill="rgba(236,246,232,0.8)" stroke="none"/>
+              <rect x="270" y="40" width="510" height="165"/>
+              <rect x="365" y="40" width="320" height="72"/>
+              <rect x="270" y="475" width="510" height="165"/>
+              <rect x="365" y="568" width="320" height="72"/>
+              <path d="M 434 205 A 92 92 0 0 0 616 205"/>
+              <path d="M 434 475 A 92 92 0 0 1 616 475"/>
+              <rect x="478" y="28" width="94" height="12"/>
+              <rect x="478" y="640" width="94" height="12"/>
+            </g>
+          </svg>
+          <div class="story">{formation} · {team_name} · GW{shown_gw} picks</div>
+          <div id="chips">{xi_chips}</div>
+        </div>
+        <div class="dugout">
+          <h3 class="dugout-title">Bench</h3>
+          <div id="bench-chips">{bench_chips}</div>
+        </div>
       </div>
-    </aside>
-  </div>
-  <section class="tables" aria-labelledby="model-heading">
-    <h2 id="model-heading" class="kicker">model scoreboard — e_points_final MAE vs FPL ep_next (2026/27)</h2>
+      <aside id="panel" aria-labelledby="panel-heading">
+        <div class="eyebrow">open model · public record</div>
+        <h3 id="panel-heading" class="tagline">Frozen before deadline. Scored after verification.</h3>
+        <p class="panel-intro">The same forecast ranks the public squad and becomes the weekly benchmark artifact. {state_note}</p>
+        {progress_card}
+        <nav class="actions" aria-label="Project links">
+          <a class="action" href="{dataset_url}" target="_blank" rel="noopener noreferrer">Explore data</a>
+          <a class="action" href="{github_url}" target="_blank" rel="noopener noreferrer">Inspect code</a>
+          <a class="action" href="{results_url}" target="_blank" rel="noopener noreferrer">Read results</a>
+        </nav>
+        <ul class="legend" aria-label="Pitch legend">
+          <li>Rings show minutes recorded this gameweek.</li>
+          <li>C, TC, and V mark captain roles.</li>
+          <li>Live and review values remain provisional.</li>
+        </ul>
+      </aside>
+    </div>
+  </section>
+  <section class="section" id="performance" aria-labelledby="performance-heading">
+    <div class="section-head">
+      <h2 id="performance-heading">Team performance</h2>
+      <p class="lede">Official points and overall rank for the public team, one row per gameweek. "Not set" means no transfers, chip, XI or captain change from the previous gameweek.</p>
+    </div>
+    {team_table}
+  </section>
+{method_html}
+  <section class="section" id="scoreboard" aria-labelledby="model-heading">
+    <div class="section-head">
+      <h2 id="model-heading">Model scoreboard</h2>
+      <p class="lede">e_points_final MAE vs FPL ep_next, 2026/27. These are live, forward-only scores and the untouched holdout.</p>
+    </div>
+    {mae_chart}
     {mae_table}
     <p class="note">A model row is published only after FPL marks the gameweek both finished and data-checked. Lower MAE is better.</p>
   </section>
-  <section class="clubs" aria-labelledby="clubs-heading">
-    <h2 id="clubs-heading" class="kicker">club previews — current official FPL data</h2>
-    <p class="note">One responsive preview per official club. Live and review values remain provisional and are not model scores.</p>
+  <section class="section" id="clubs" aria-labelledby="clubs-heading">
+    <div class="section-head">
+      <h2 id="clubs-heading">Club previews</h2>
+      <p class="lede">Current official FPL data, one responsive preview per club. Live and review values remain provisional and are not model scores.</p>
+    </div>
     <nav class="club-grid" aria-label="Club preview pages">{club_nav}</nav>
   </section>
   <footer>
@@ -1221,28 +1300,8 @@ PAGE = """<!DOCTYPE html>
     <a href="{portfolio_url}" target="_blank" rel="noopener noreferrer">More work: PascalAI2024/portfolio</a>
     <time class="generated" datetime="{generated_iso}">refreshed {generated}</time>
   </footer>
-  <div class="scan"></div>
 </main>
-<script>
-(function () {{
-  var deadline = {deadline_js};
-  var el = document.getElementById("countdown");
-  if (!deadline) {{ el.textContent = "—"; return; }}
-  var t = new Date(deadline).getTime();
-  function pad(n) {{ return (n < 10 ? "0" : "") + n; }}
-  function tick() {{
-    var ms = t - Date.now();
-    if (ms <= 0) {{ el.textContent = "deadline passed"; return; }}
-    var s = Math.floor(ms / 1000);
-    var d = Math.floor(s / 86400);
-    var h = Math.floor((s % 86400) / 3600);
-    var m = Math.floor((s % 3600) / 60);
-    el.textContent = (d > 0 ? d + "d " : "") + pad(h) + "h " + pad(m) + "m " + pad(s % 60) + "s";
-    setTimeout(tick, 1000);
-  }}
-  tick();
-}})();
-</script>
+<script>{board_js}</script>
 </body>
 </html>
 """
@@ -1259,8 +1318,8 @@ TEAM_PAGE = """<!DOCTYPE html>
 <style>
   html {{ color-scheme: dark; background: #030705; }}
   * {{ box-sizing: border-box; }}
-  body {{ margin: 0; min-height: 100vh; background: #030705; color: #e8f6ec; font-family: "Segoe UI", system-ui, sans-serif; }}
-  .shell {{ width: min(100%, 1100px); margin: 0 auto; min-height: 100vh; padding: 24px; background: radial-gradient(800px 360px at 10% 0, rgba(80,160,90,.2), transparent 60%), #07140d; }}
+  body {{ margin: 0; min-height: 100vh; background: #030705; color: #e8f6ec; font-family: "Segoe UI", "Helvetica Neue", ui-sans-serif, system-ui, sans-serif; font-size: 15px; line-height: 1.5; }}
+  .shell {{ width: min(100%, 1100px); margin: 0 auto; min-height: 100vh; padding: 28px 24px; background: radial-gradient(800px 360px at 10% 0, rgba(80,160,90,.2), transparent 60%), #07140d; }}
   .back, .club-link {{ color: #b8ffcf; text-decoration: none; }}
   .back:hover, .back:focus-visible, .club-link:hover, .club-link:focus-visible {{ color: #dff36a; outline: 2px solid #dff36a; outline-offset: 3px; }}
   header {{ display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 18px; align-items: end; padding: 24px 0; border-bottom: 1px solid rgba(180,220,180,.15); }}
@@ -1274,9 +1333,10 @@ TEAM_PAGE = """<!DOCTYPE html>
   h2 {{ margin: 28px 0 10px; font-size: 13px; letter-spacing: .16em; text-transform: uppercase; color: #9dceaa; }}
   .table-scroll {{ overflow-x: auto; border: 1px solid rgba(180,220,180,.12); border-radius: 12px; }}
   .table-scroll:focus-visible {{ outline: 2px solid #dff36a; outline-offset: 3px; }}
-  table {{ width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }}
-  th, td {{ padding: 10px; text-align: right; border-top: 1px solid rgba(180,220,180,.1); white-space: nowrap; }}
-  thead th {{ border-top: 0; color: #7f9a86; font-size: 9px; letter-spacing: .08em; text-transform: uppercase; }}
+  table {{ width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }}
+  th, td {{ padding: 10px 12px; text-align: right; border-top: 1px solid rgba(180,220,180,.1); white-space: nowrap; }}
+  thead th {{ border-top: 0; color: #7f9a86; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; background: rgba(255,255,255,.03); }}
+  tbody tr:nth-child(even) {{ background: rgba(255,255,255,.025); }}
   th:first-child, td:first-child {{ text-align: left; }}
   .player {{ color: #f4ffe8; font-weight: 650; }}
   .club-grid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); gap: 7px; margin: 12px 0 24px; }}
@@ -1586,7 +1646,7 @@ def build_page(results_path: Path, *, bootstrap: dict | None = None) -> str:
         deadline_label = f"GW{ctx['next_gw']} deadline"
         deadline_js = f'"{deadline}"'
         # Static text for no-JS readers and snapshots; the countdown script replaces it.
-        deadline_text = _utc_label(_parse_utc(deadline))
+        deadline_text = _when_label(_parse_utc(deadline))
     else:
         deadline_label = "Next deadline"
         deadline_js = "null"
@@ -1649,10 +1709,32 @@ def build_page(results_path: Path, *, bootstrap: dict | None = None) -> str:
         shown_gw=shown_gw,
         score_status=html.escape(score_status),
         state_note=html.escape(state_note),
-        progress_card=progress_card_html(progress, frozen_forecast),
+        progress_card=progress_card_html(
+            progress,
+            frozen_forecast,
+            team_read_back=bool(
+                progress is None
+                and frozen_forecast is not None
+                and int(frozen_forecast["gameweek"]) == shown_gw
+            ),
+            gw_state=(
+                "verified"
+                if shown_event.get("finished") and shown_event.get("data_checked")
+                else "review"
+                if shown_event.get("finished")
+                else "live"
+            ),
+        ),
         deadline_label=html.escape(deadline_label),
         deadline_text=html.escape(deadline_text),
-        deadline_js=deadline_js,
+        board_css=BOARD_CSS,
+        board_js=BOARD_JS.replace("__DEADLINE__", deadline_js),
+        method_html=METHOD_HTML.format(
+            selection_doc_url=SELECTION_DOC_URL,
+            defcon_doc_url=DEFCON_DOC_URL,
+            reproduce_url=README_REPRODUCE_URL,
+        ),
+        mae_chart=mae_chart_html(mae_rows),
         captain=html.escape(str(captain)),
         gw_pts="—" if gw_pts is None else gw_pts,
         total_pts="—" if total_pts is None else total_pts,
