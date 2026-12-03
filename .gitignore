@@ -20,3 +20,5 @@ outputs/nflbench/
 outputs/friday_lineup_*.log
 outputs/friday_lineup_log.md
 .evidence/
+
+CURRENT_WORK.md

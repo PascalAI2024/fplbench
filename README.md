@@ -15,7 +15,6 @@ LightGBM forecasts, and a public post-gameweek scoring record.
 [Live board](https://huggingface.co/spaces/x0me/fplbench-board) ·
 [Dataset](https://huggingface.co/datasets/x0me/fplbench) ·
 [Results](RESULTS.md) ·
-[Current work](CURRENT_WORK.md) ·
 [macOS setup](docs/MAC_SETUP.md) ·
 [Frozen forecasts](outputs/predictions/) ·
 [Portfolio](https://github.com/PascalAI2024/portfolio)
@@ -189,8 +188,7 @@ never falls back to last-season rolling form. An acquisition failure leaves the
 previous CSV/manifest pair untouched; the binding manifest is replaced last so
 an interruption cannot make partial history pass validation. Boundary
 regressions are in
-[`tests/test_live_history.py`](tests/test_live_history.py); current engine
-status is in [`CURRENT_WORK.md`](CURRENT_WORK.md).
+[`tests/test_live_history.py`](tests/test_live_history.py).
 
 ---
 
