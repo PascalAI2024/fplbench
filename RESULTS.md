@@ -22,6 +22,7 @@ Until an official gameweek is verified, this table has no scores.
 | 10 | 670 | 1.0220 | 1.1099 | 313 | 2.0280 | 2.1284 |
 | 11 | 672 | 1.1402 | 1.1996 | 313 | 2.2196 | 2.3342 |
 | 12 | 674 | 1.0454 | 1.1190 | 310 | 2.0467 | 2.2048 |
+| 13 | 675 | 0.9873 | 1.1372 | 307 | 1.9600 | 2.2811 |
 
 ## Team — The Leakage-Safe XI
 
@@ -41,4 +42,4 @@ The model's own squad in the official FPL game. Rewritten from the official API 
 | 10 | 64 | 55 | +9 | B.Fernandes | 1,447,641 | 632 |
 | 11 | 29 | 35 | -6 | B.Fernandes | 1,719,846 | 661 |
 | 12 | 49 | 46 | +3 | B.Fernandes | 1,763,317 | 710 |
-| 13 (live) | 0 | 0 | 0 | Amad | 1,763,317 | 710 |
+| 13 | 37 | 43 | -6 | Amad | 2,193,931 | 747 |
