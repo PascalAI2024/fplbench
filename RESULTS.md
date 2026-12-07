@@ -43,4 +43,4 @@ The model's own squad in the official FPL game. Rewritten from the official API 
 | 11 | 29 | 35 | -6 | B.Fernandes | 1,719,846 | 661 |
 | 12 | 49 | 46 | +3 | B.Fernandes | 1,763,317 | 710 |
 | 13 | 37 | 43 | -6 | Amad | 2,193,931 | 747 |
-| 14 (live) | 51 | 36 | +15 | Haaland | 1,719,934 | 798 |
+| 14 (live) | 55 | 45 | +10 | Haaland | 1,896,472 | 802 |
