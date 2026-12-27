@@ -49,3 +49,4 @@ The model's own squad in the official FPL game. Rewritten from the official API 
 | 14 | 57 | 48 | +9 | Haaland | 1,845,443 | 804 |
 | 15 | 34 | 55 | -21 | Mbeumo | 2,956,680 | 838 |
 | 16 | 78 | 68 | +10 | Haaland | 2,937,670 | 916 |
+| 17 (live) | 47 | 42 | +5 | Haaland | 3,045,398 | 963 |
